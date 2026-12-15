@@ -1,6 +1,6 @@
 import { IsString, IsOptional, IsBoolean, IsNumber, IsDateString, IsEnum, IsIn, IsPositive, Max, MaxLength, MinLength, registerDecorator, ValidationArguments } from 'class-validator';
 import { IsCalendarDate, IsNotFutureDate } from '../../common/validation/calendar-date';
-import { PetStatus } from '../pet.entity';
+import { PetLocation, PetStatus } from '../pet.entity';
 import { isBreedOfSpecies, PET_SPECIES } from '../pet-catalog';
 import { BIRTH_MONTH_PATTERN, currentMonthInBrazil } from '../pet-age';
 
@@ -113,4 +113,8 @@ export class CreatePetDto {
   @IsOptional()
   status?: PetStatus;
 
+  // Sem valor no cadastro: "No abrigo" (default da coluna)
+  @IsEnum(PetLocation, { message: 'Localização inválida. Use: ABRIGO, LAR_TEMPORARIO ou HOTEL.' })
+  @IsOptional()
+  location?: PetLocation;
 }

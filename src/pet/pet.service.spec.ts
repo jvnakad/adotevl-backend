@@ -94,6 +94,14 @@ describe('PetService', () => {
       );
     });
 
+    it('filtra por localização', async () => {
+      await service.findAll(pagination, { organizationId: 'org-1', location: 'LAR_TEMPORARIO' });
+
+      expect(petRepo.findAndCount).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { isActive: true, organizationId: 'org-1', location: 'LAR_TEMPORARIO' } }),
+      );
+    });
+
     it('busca por nome ou raça (animal) com OR, mantendo os demais filtros', async () => {
       await service.findAll(pagination, { organizationId: 'org-1', species: 'Gato', search: '  persa ' });
 
@@ -129,7 +137,7 @@ describe('PetService', () => {
 
   it('findAllPublic expõe só os campos do site, com nascimento e idade calculada', async () => {
     petRepo.findAndCount.mockResolvedValue([
-      [{ id: 'p1', name: 'Bob', species: 'Cachorro', animal: 'Vira-lata', sex: 'Macho', birthDate: '2024-07', size: 'Medio', castration: true, about: 'Dócil', weight: 10, createdBy: 'u1', fotos: [{ id: 'f1', url: 'u', storagePath: 's', createdAt: new Date() }] }],
+      [{ id: 'p1', name: 'Bob', species: 'Cachorro', animal: 'Vira-lata', sex: 'Macho', birthDate: '2024-07', size: 'Medio', castration: true, about: 'Dócil', weight: 10, location: 'LAR_TEMPORARIO', createdBy: 'u1', fotos: [{ id: 'f1', url: 'u', storagePath: 's', createdAt: new Date() }] }],
       1,
     ]);
 

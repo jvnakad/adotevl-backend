@@ -25,6 +25,7 @@ import { UserModule } from '../src/user/user.module';
 import { AuthModule } from '../src/auth/auth.module';
 import { PetModule } from '../src/pet/pet.module';
 import { MedicalRecordModule } from '../src/medical-record/medical-record.module';
+import { MedicalReminder } from '../src/medical-record/medical-reminder.entity';
 import { TeamModule } from '../src/team/team.module';
 import { VolunteerModule } from '../src/volunteer/volunteer.module';
 import { CampaignModule } from '../src/campaign/campaign.module';
@@ -222,7 +223,7 @@ class MockAutentiqueModule {}
       type: 'postgres',
       url: process.env.DATABASE_URL,
       entities: [
-        AppMaintenance, Organization, Profile, User, Pet, PetPhoto, MedicalRecord, Team, TeamPermission, Volunteer,
+        AppMaintenance, Organization, Profile, User, Pet, PetPhoto, MedicalRecord, MedicalReminder, Team, TeamPermission, Volunteer,
         Campaign, FinancialEntry, FinancialExpense, Partner, BankAccount, OrganizationAddress, AdoptionForm, AdoptionFormPhoto,
         AdoptionHistoryEvent, AdoptionContract, VolunteerApplication, VolunteerShift, ScheduleLock, ScheduleAccessCode, PasswordResetCode, RefreshToken, EmailChangeRequest, EmailChangeEvent, ScheduleInstitution, ProductType, Product, StockHistoryEvent,
         MarketingList, MarketingLabel, MarketingCard, MarketingCardMember, MarketingCardLabel, MarketingCardTask, MarketingCardAttachment, MarketingCardComment, MarketingHistoryEvent, Notification,

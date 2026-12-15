@@ -27,6 +27,8 @@ export interface PetFilters {
   size?: string;
   castration?: string;
   status?: string;
+  /** Só no painel: a rota pública não filtra nem expõe a localização (lar temporário é endereço de voluntário) */
+  location?: string;
   search?: string;
 }
 
@@ -84,6 +86,7 @@ export class PetService implements OnModuleInit {
     if (filters.size) where.size = filters.size;
     if (filters.castration !== undefined) where.castration = filters.castration === 'true';
     if (filters.status) where.status = filters.status;
+    if (filters.location) where.location = filters.location;
     const result = await paginate(this.petRepository, pagination, this.searchWhere(where, filters.search), { fotos: true }, order);
     const adopters = withAdopter ? await this.adoptersOf(result.data) : new Map<string, { formId: string; name: string }>();
     return { ...result, data: result.data.map((pet) => ({ ...this.withAge(this.sortPhotos(pet)), ...(adopters.has(pet.id) && { adopter: adopters.get(pet.id) }) })) };

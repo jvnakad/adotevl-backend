@@ -28,6 +28,13 @@ export enum PetStatus {
   ADOTADO = 'ADOTADO',
 }
 
+/** Onde o pet está agora. Vale para qualquer status; o painel só esconde o selo do pet Adotado. */
+export enum PetLocation {
+  ABRIGO = 'ABRIGO',
+  LAR_TEMPORARIO = 'LAR_TEMPORARIO',
+  HOTEL = 'HOTEL',
+}
+
 @Entity('pets')
 export class Pet {
   @PrimaryGeneratedColumn('uuid')
@@ -83,6 +90,10 @@ export class Pet {
 
   @Column({ type: 'enum', enum: PetStatus, default: PetStatus.DISPONIVEL, nullable: true })
   status: PetStatus;
+
+  // Default: pets já cadastrados ficam "No abrigo" quando a coluna é criada
+  @Column({ type: 'enum', enum: PetLocation, default: PetLocation.ABRIGO })
+  location: PetLocation;
 
   @Column({ name: 'is_active', default: true })
   isActive: boolean;

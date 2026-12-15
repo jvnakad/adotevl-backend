@@ -5,7 +5,7 @@ import { AccessGuard } from '../access/access.guard';
 import { RequireAccess } from '../access/access.decorator';
 import { AccessLevel, hasLevel, Screen } from '../access/access';
 import { VolunteerScheduleService } from './volunteer-schedule.service';
-import { CreateScheduleLockDto, CreateShiftDto, ShiftTimesDto } from './dto/schedule.dto';
+import { CreateScheduleLockDto, CreateShiftDto, UpdateShiftDto } from './dto/schedule.dto';
 
 /** Quem gerencia a agenda (Editar em Agenda): marca/remove por qualquer um e ignora as 24h */
 const actorOf = (req) => ({ id: req.user.id, canManage: !!req.access?.isAdmin || hasLevel(req.access?.permissions?.[Screen.SCHEDULE], AccessLevel.EDIT) });
@@ -47,14 +47,14 @@ export class VolunteerScheduleController {
 
   @Patch('shifts/:id')
   @RequireAccess(Screen.SCHEDULE, AccessLevel.VIEW)
-  @ApiOperation({ summary: 'Trocar horário', description: 'Acesso: Agenda (Visualizar) no próprio, até 24h antes; Agenda (Editar) em qualquer um.' })
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ShiftTimesDto, @Req() req) {
+  @ApiOperation({ summary: 'Trocar dia e horário', description: 'Acesso: Agenda (Visualizar) no próprio, até 24h antes; Agenda (Editar) em qualquer um. `date` opcional (sem ele, mesmo dia). Faculdade e curso continuam. O voluntário recebe e-mail com o horário antigo e o novo ("a ONG alterou" quando foi a equipe).' })
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateShiftDto, @Req() req) {
     return this.scheduleService.update(id, req.user.organizationId, dto, actorOf(req));
   }
 
   @Delete('shifts/:id')
   @RequireAccess(Screen.SCHEDULE, AccessLevel.VIEW)
-  @ApiOperation({ summary: 'Desmarcar horário', description: 'Acesso: Agenda (Visualizar) no próprio, até 24h antes; Agenda (Editar) em qualquer um.' })
+  @ApiOperation({ summary: 'Desmarcar horário', description: 'Acesso: Agenda (Visualizar) no próprio, até 24h antes; Agenda (Editar) em qualquer um. O voluntário recebe e-mail (confirmação ou "a ONG cancelou").' })
   cancel(@Param('id', ParseUUIDPipe) id: string, @Req() req) {
     return this.scheduleService.cancel(id, req.user.organizationId, actorOf(req));
   }

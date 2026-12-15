@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -7,7 +7,7 @@ import { PasswordResetThrottlerGuard } from '../auth/password-reset-throttler.gu
 import { VolunteerScheduleService } from './volunteer-schedule.service';
 import { ScheduleAccessService } from './schedule-access.service';
 import { ScheduleInstitutionService } from './schedule-institution.service';
-import { CancelShiftByTokenDto, PublicCreateShiftDto, RequestScheduleCodeDto, VerifyScheduleCodeDto } from './dto/schedule.dto';
+import { CancelShiftByTokenDto, PublicCreateShiftDto, RequestScheduleCodeDto, RescheduleShiftByTokenDto, RescheduleShiftDto, VerifyScheduleCodeDto } from './dto/schedule.dto';
 
 /**
  * Agenda na LP. Sem identificação: só "Voluntário" + horário. Para marcar: código por e-mail →
@@ -81,6 +81,22 @@ export class PublicScheduleController {
     return shift;
   }
 
+  @Get('mine')
+  @ApiOperation({ summary: 'Meus horários (LP)', description: 'Sessão da agenda. Horários futuros do próprio voluntário: `[{ id, date, startTime, endTime, notes, institutionName, course, canChange }]`; `canChange` false = menos de 24h (fale com a ONG).' })
+  async mine(@Headers('authorization') authorization: string) {
+    const { userId, organizationId } = await this.accessService.session(authorization);
+    return this.scheduleService.mine(userId, organizationId);
+  }
+
+  @Patch('shifts/:id')
+  @UseGuards(PasswordResetThrottlerGuard)
+  @ApiOperation({ summary: 'Reagendar horário (LP)', description: 'Sessão da agenda. Novo dia e horário num passo só, até 24h antes do horário atual; faculdade e curso continuam. Não consome o código. Manda e-mail com o antigo e o novo.' })
+  async reschedule(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RescheduleShiftDto, @Headers('authorization') authorization: string) {
+    const { userId, organizationId } = await this.accessService.session(authorization);
+    const updated = await this.scheduleService.update(id, organizationId, { date: dto.date, startTime: dto.startTime, endTime: dto.endTime }, { id: userId, canManage: false, public: true });
+    return this.scheduleService.ownView(updated);
+  }
+
   @Delete('shifts/:id')
   @ApiOperation({ summary: 'Desmarcar horário (LP)', description: 'Sessão da agenda. Até 24h antes.' })
   async cancel(@Param('id', ParseUUIDPipe) id: string, @Headers('authorization') authorization: string) {
@@ -90,8 +106,22 @@ export class PublicScheduleController {
 
   @Post('cancel')
   @UseGuards(PasswordResetThrottlerGuard)
-  @ApiOperation({ summary: 'Desmarcar pelo link do e-mail', description: 'Rota pública. Até 24h antes.' })
+  @ApiOperation({ summary: 'Desmarcar pelo link do e-mail', description: 'Rota pública. Até 24h antes. Vale para o "Gerenciar agendamento" e para o antigo link "Desmarcar" (`?desmarcar=`).' })
   cancelByToken(@Body() dto: CancelShiftByTokenDto) {
     return this.scheduleService.cancelByToken(dto.token);
+  }
+
+  @Post('manage')
+  @UseGuards(PasswordResetThrottlerGuard)
+  @ApiOperation({ summary: 'Abrir "Gerenciar agendamento"', description: 'Rota pública (token no corpo, não na URL da API). `{ id, date, startTime, endTime, notes, institutionName, course, canChange, firstName }`; 404 se já desmarcado.' })
+  manage(@Body() dto: CancelShiftByTokenDto) {
+    return this.scheduleService.findByToken(dto.token);
+  }
+
+  @Post('manage/reschedule')
+  @UseGuards(PasswordResetThrottlerGuard)
+  @ApiOperation({ summary: 'Reagendar pelo link do e-mail', description: 'Rota pública. Mesmas regras do voluntário: até 24h antes; faculdade e curso continuam; o link segue valendo para o novo horário.' })
+  rescheduleByToken(@Body() dto: RescheduleShiftByTokenDto) {
+    return this.scheduleService.rescheduleByToken(dto.token, { date: dto.date, startTime: dto.startTime, endTime: dto.endTime });
   }
 }

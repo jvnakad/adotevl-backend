@@ -425,6 +425,118 @@ describe('Agenda de voluntariado (e2e)', () => {
     });
   });
 
+  describe('meus horários, reagendar e gerenciar agendamento', () => {
+    // Dias úteis longe dos usados acima (dia trancado e faculdades)
+    let first = addDays(todayInBrazil(), 20);
+    while (isWeekend(first)) first = addDays(first, 1);
+    let second = addDays(first, 1);
+    while (isWeekend(second)) second = addDays(second, 1);
+    let session: string;
+    let shiftId: string;
+    let token: string;
+    let adminId: string;
+
+    const notificationsOf = async (userId: string, type: string) =>
+      (await app.get(DataSource).query('SELECT title, body, link FROM notifications WHERE user_id = $1 AND type = $2 ORDER BY created_at', [userId, type])) as { title: string; body: string; link: string }[];
+
+    beforeAll(async () => {
+      // Sessão pelo service (sem o throttle por IP da rota de código, que os testes acima já usaram)
+      const mail = app.get(MailService) as unknown as { lastScheduleCode: string };
+      const access = app.get(ScheduleAccessService);
+      const later = new Date(Date.now() + 10 * 60_000);
+      await access.requestCode('isa.agenda@teste.com', orgId, later);
+      session = (await access.verify('isa.agenda@teste.com', mail.lastScheduleCode, orgId, later)).token;
+      adminId = (await userRepo.findOne({ where: { email: 'ana.agenda@teste.com' } })).id;
+
+      const booked = await request(server()).post('/schedule/shifts').set('Authorization', `Bearer ${volunteerToken}`).send({ date: first, startTime: '09:00', endTime: '11:00', notes: 'Levo ração' });
+      expect(booked.status).toBe(201);
+      shiftId = booked.body.id;
+      token = booked.body.cancelToken;
+    });
+
+    it('meus horários: só os futuros do próprio voluntário, com canChange e sem o token do e-mail', async () => {
+      const mine = await request(server()).get('/public/schedule/mine').set('Authorization', `Bearer ${session}`);
+
+      expect(mine.status).toBe(200);
+      expect(mine.body).toContainEqual(expect.objectContaining({ id: shiftId, date: first, startTime: '09:00', endTime: '11:00', notes: 'Levo ração', canChange: true }));
+      expect(JSON.stringify(mine.body)).not.toContain(token);
+
+      expect((await request(server()).get('/public/schedule/mine')).status).toBe(401);
+    });
+
+    it('reagendar pela sessão: troca dia e horário, mantém observação e token, avisa a equipe no sino', async () => {
+      const res = await request(server()).patch(`/public/schedule/shifts/${shiftId}`).set('Authorization', `Bearer ${session}`).send({ date: second, startTime: '13:00', endTime: '15:00' });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(expect.objectContaining({ id: shiftId, date: second, startTime: '13:00', endTime: '15:00', notes: 'Levo ração', canChange: true }));
+      const row = await shiftRepo.findOne({ where: { id: shiftId } });
+      expect(row).toEqual(expect.objectContaining({ date: second, startTime: '13:00', cancelToken: token }));
+
+      const [notice] = await notificationsOf(adminId, 'SCHEDULE_SHIFT_RESCHEDULED');
+      expect(notice.title).toBe(`Isa Kaori Agenda reagendou o voluntariado de ${first.split('-').reverse().join('/')}`);
+      expect(notice.link).toBe(`/agenda?date=${second}`);
+      expect(await notificationsOf(volunteerId, 'SCHEDULE_SHIFT_RESCHEDULED')).toEqual([]);
+    });
+
+    it('reagendar segue as regras de marcar e não mexe no horário de outra pessoa', async () => {
+      const weekend = (() => {
+        let date = addDays(todayInBrazil(), 10);
+        while (!isWeekend(date)) date = addDays(date, 1);
+        return date;
+      })();
+      const outOfHours = await request(server()).patch(`/public/schedule/shifts/${shiftId}`).set('Authorization', `Bearer ${session}`).send({ date: weekend, startTime: '09:00', endTime: '11:00' });
+      expect(outOfHours.status).toBe(400);
+
+      const adminShift = await request(server()).post('/schedule/shifts').set('Authorization', `Bearer ${adminToken}`).send({ date: second, startTime: '08:00', endTime: '09:00' });
+      const foreign = await request(server()).patch(`/public/schedule/shifts/${adminShift.body.id}`).set('Authorization', `Bearer ${session}`).send({ date: first, startTime: '08:00', endTime: '09:00' });
+      expect(foreign.status).toBe(403);
+      await request(server()).delete(`/schedule/shifts/${adminShift.body.id}`).set('Authorization', `Bearer ${adminToken}`);
+    });
+
+    it('link "Gerenciar agendamento": abre o horário sem código e reagenda; token inválido é 400', async () => {
+      const opened = await request(server()).post('/public/schedule/manage').send({ token });
+      expect(opened.status).toBe(201);
+      expect(opened.body).toEqual(expect.objectContaining({ id: shiftId, date: second, firstName: 'Isa', canChange: true }));
+
+      const moved = await request(server()).post('/public/schedule/manage/reschedule').send({ token, date: first, startTime: '10:00', endTime: '12:00' });
+      expect(moved.status).toBe(201);
+      expect(moved.body).toEqual(expect.objectContaining({ date: first, startTime: '10:00', endTime: '12:00' }));
+      expect(await notificationsOf(adminId, 'SCHEDULE_SHIFT_RESCHEDULED')).toHaveLength(2);
+
+      expect((await request(server()).post('/public/schedule/manage').send({ token: 'nao-e-uuid' })).status).toBe(400);
+    });
+
+    it('a equipe troca o dia pelo painel: vale para o voluntário e não gera sino', async () => {
+      const res = await request(server()).patch(`/schedule/shifts/${shiftId}`).set('Authorization', `Bearer ${adminToken}`).send({ date: second, startTime: '09:00', endTime: '11:00' });
+
+      expect(res.status).toBe(200);
+      expect((await shiftRepo.findOne({ where: { id: shiftId } })).date).toBe(second);
+      expect(await notificationsOf(adminId, 'SCHEDULE_SHIFT_RESCHEDULED')).toHaveLength(2);
+    });
+
+    it('menos de 24h antes: o link mostra canChange false e recusa reagendar com "fale com a ONG"', async () => {
+      await app.get(DataSource).query(`UPDATE volunteer_shifts SET date = $2, start_time = '23:30', end_time = '23:59' WHERE id = $1`, [shiftId, todayInBrazil()]);
+
+      expect((await request(server()).post('/public/schedule/manage').send({ token })).body.canChange).toBe(false);
+      const late = await request(server()).post('/public/schedule/manage/reschedule').send({ token, date: second, startTime: '09:00', endTime: '11:00' });
+      expect(late.status).toBe(403);
+      expect(late.body.message).toContain('Fale com a ONG');
+
+      await app.get(DataSource).query(`UPDATE volunteer_shifts SET date = $2, start_time = '09:00', end_time = '11:00' WHERE id = $1`, [shiftId, second]);
+    });
+
+    it('o link antigo "Desmarcar" segue funcionando, avisa a equipe e o horário some do gerenciar', async () => {
+      const cancelled = await request(server()).post('/public/schedule/cancel').send({ token });
+      expect(cancelled.status).toBe(201);
+
+      const [notice] = await notificationsOf(adminId, 'SCHEDULE_SHIFT_CANCELLED');
+      expect(notice.title).toContain('Isa Kaori Agenda desmarcou o voluntariado de');
+      expect((await request(server()).post('/public/schedule/manage').send({ token })).status).toBe(404);
+      const mine = await request(server()).get('/public/schedule/mine').set('Authorization', `Bearer ${session}`);
+      expect(mine.body.map((shift) => shift.id)).not.toContain(shiftId);
+    });
+  });
+
   it('a lista pública de faculdades tem limite próprio (60/min), maior que o dos pedidos de código', async () => {
     const statuses: number[] = [];
     for (let attempt = 0; attempt < 8; attempt++) statuses.push((await request(server()).get(`/public/schedule/institutions?organizationId=${orgId}`)).status);

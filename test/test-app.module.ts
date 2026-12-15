@@ -125,6 +125,10 @@ class MockMailService {
     this.lastShiftConfirmation = shift;
   }
   async sendShiftCancelledByLockEmail() {}
+  async sendShiftRescheduledEmail() {}
+  async sendShiftCancelledEmail() {}
+  async sendShiftChangedByTeamEmail() {}
+  async sendShiftCancelledByTeamEmail() {}
   // Último código enviado por e-mail (o e2e da agenda lê daqui)
   lastScheduleCode: string | null = null;
   async sendScheduleCodeEmail(_to: string, _name: string, code: string) {

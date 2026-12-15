@@ -14,8 +14,9 @@ describe('VolunteerScheduleService', () => {
   let userRepo: MockRepository;
   let institutionRepo: MockRepository;
   let manager: { getRepository: jest.Mock; update: jest.Mock };
-  let mail: { sendShiftConfirmationEmail: jest.Mock; sendShiftCancelledByLockEmail: jest.Mock };
+  let mail: Record<string, jest.Mock>;
   let realtime: { publish: jest.Mock };
+  let notifier: { shiftCancelled: jest.Mock; shiftRescheduled: jest.Mock };
   let service: VolunteerScheduleService;
 
   const volunteer = { id: 'u1', fullName: 'Isa Kaori', email: 'isa@teste.com', organizationId: 'org-1', isApproved: true, isActive: true };
@@ -39,9 +40,18 @@ describe('VolunteerScheduleService', () => {
     lockRepo.findOne.mockResolvedValue(null);
     lockRepo.find.mockResolvedValue([]);
     userRepo.findOne.mockResolvedValue(volunteer);
-    mail = { sendShiftConfirmationEmail: jest.fn(), sendShiftCancelledByLockEmail: jest.fn() };
+    mail = {
+      sendShiftConfirmationEmail: jest.fn(),
+      sendShiftCancelledByLockEmail: jest.fn(),
+      sendShiftRescheduledEmail: jest.fn(),
+      sendShiftCancelledEmail: jest.fn(),
+      sendShiftChangedByTeamEmail: jest.fn(),
+      sendShiftCancelledByTeamEmail: jest.fn(),
+    };
     realtime = { publish: jest.fn() };
-    service = new VolunteerScheduleService(shiftRepo as any, lockRepo as any, userRepo as any, mail as any, dataSource as any, realtime as any);
+    notifier = { shiftCancelled: jest.fn(), shiftRescheduled: jest.fn() };
+    const queryUser = jest.fn(async () => [{ name: 'Isa Kaori' }]);
+    service = new VolunteerScheduleService(shiftRepo as any, lockRepo as any, userRepo as any, mail as any, { ...dataSource, query: queryUser } as any, realtime as any, notifier as any);
   });
 
   describe('marcar', () => {
@@ -178,6 +188,35 @@ describe('VolunteerScheduleService', () => {
       await expect(service.cancel('s1', 'org-1', self, NOW)).rejects.toThrow(ForbiddenException);
     });
 
+    it('voluntário desmarcando: e-mail de confirmação e aviso no sino da equipe', async () => {
+      shiftRepo.findOne.mockResolvedValue(shift);
+
+      await service.cancel('s1', 'org-1', { ...self, public: true }, NOW);
+
+      expect(mail.sendShiftCancelledEmail).toHaveBeenCalledWith('isa@teste.com', 'Isa Kaori', expect.objectContaining({ date: '2026-10-20' }));
+      expect(notifier.shiftCancelled).toHaveBeenCalledWith('org-1', 'u1', expect.objectContaining({ id: 's1' }));
+      expect(mail.sendShiftCancelledByTeamEmail).not.toHaveBeenCalled();
+    });
+
+    it('equipe removendo o horário de outra pessoa: e-mail "a ONG cancelou" e sem sino', async () => {
+      shiftRepo.findOne.mockResolvedValue(shift);
+
+      await service.cancel('s1', 'org-1', admin, NOW);
+
+      expect(mail.sendShiftCancelledByTeamEmail).toHaveBeenCalledWith('isa@teste.com', 'Isa Kaori', expect.objectContaining({ date: '2026-10-20' }));
+      expect(mail.sendShiftCancelledEmail).not.toHaveBeenCalled();
+      expect(notifier.shiftCancelled).not.toHaveBeenCalled();
+    });
+
+    it('pelo link do e-mail (novo ou antigo): confirmação e sino', async () => {
+      shiftRepo.findOne.mockResolvedValue(shift);
+
+      await service.cancelByToken('t1', NOW);
+
+      expect(mail.sendShiftCancelledEmail).toHaveBeenCalled();
+      expect(notifier.shiftCancelled).toHaveBeenCalledWith('org-1', 'u1', expect.objectContaining({ id: 's1' }));
+    });
+
     it('pelo link do e-mail vale a mesma regra das 24h', async () => {
       shiftRepo.findOne.mockResolvedValueOnce(shift);
       await service.cancelByToken('token-1', NOW);
@@ -185,6 +224,95 @@ describe('VolunteerScheduleService', () => {
 
       shiftRepo.findOne.mockResolvedValueOnce(null);
       await expect(service.cancelByToken('x', NOW)).rejects.toThrow(new NotFoundException('Horário não encontrado ou já desmarcado.'));
+    });
+  });
+
+  describe('reagendar', () => {
+    const shift = {
+      id: 's1', organizationId: 'org-1', userId: 'u1', date: '2026-10-20', startTime: '09:00', endTime: '14:00',
+      notes: 'Levo ração', institutionId: 'i1', institutionName: 'PUCPR', course: 'Direito', cancelledAt: null, cancelToken: 't1',
+    };
+    const newSlot = { date: '2026-10-22', startTime: '13:00', endTime: '15:00' };
+
+    beforeEach(() => shiftRepo.findOne.mockResolvedValue(shift));
+
+    it('o voluntário troca dia e horário num passo só; faculdade, curso e observação continuam', async () => {
+      const result = await service.update('s1', 'org-1', newSlot, self, NOW);
+
+      expect(shiftRepo.update).toHaveBeenCalledWith('s1', { ...newSlot, notes: 'Levo ração', updatedBy: 'u1' });
+      expect(result).toEqual(expect.objectContaining({ ...newSlot, institutionName: 'PUCPR', course: 'Direito', cancelToken: 't1' }));
+    });
+
+    it('voluntário reagendando: e-mail com o antigo e o novo e aviso no sino da equipe', async () => {
+      await service.update('s1', 'org-1', newSlot, { ...self, public: true }, NOW);
+
+      expect(mail.sendShiftRescheduledEmail).toHaveBeenCalledWith('isa@teste.com', 'Isa Kaori', expect.objectContaining({ date: '2026-10-20', startTime: '09:00' }), expect.objectContaining(newSlot));
+      expect(notifier.shiftRescheduled).toHaveBeenCalledWith('org-1', 'u1', 's1', expect.objectContaining({ date: '2026-10-20' }), expect.objectContaining(newSlot));
+      expect(mail.sendShiftChangedByTeamEmail).not.toHaveBeenCalled();
+    });
+
+    it('equipe trocando o dia de outra pessoa: e-mail "a ONG alterou" e sem sino', async () => {
+      await service.update('s1', 'org-1', newSlot, admin, NOW);
+
+      expect(mail.sendShiftChangedByTeamEmail).toHaveBeenCalledWith('isa@teste.com', 'Isa Kaori', expect.objectContaining({ date: '2026-10-20' }), expect.objectContaining(newSlot));
+      expect(mail.sendShiftRescheduledEmail).not.toHaveBeenCalled();
+      expect(notifier.shiftRescheduled).not.toHaveBeenCalled();
+    });
+
+    it('só a observação mudou: sem e-mail nem sino', async () => {
+      await service.update('s1', 'org-1', { startTime: '09:00', endTime: '14:00', notes: 'Outra' }, self, NOW);
+
+      expect(mail.sendShiftRescheduledEmail).not.toHaveBeenCalled();
+      expect(notifier.shiftRescheduled).not.toHaveBeenCalled();
+    });
+
+    it('menos de 24h antes do horário atual: "fale com a ONG"; quem gerencia pode', async () => {
+      shiftRepo.findOne.mockResolvedValue({ ...shift, date: '2026-10-15', startTime: '09:00' });
+
+      await expect(service.update('s1', 'org-1', newSlot, self, NOW)).rejects.toThrow(new ForbiddenException('Faltam menos de 24h para o horário. Fale com a ONG pelo WhatsApp.'));
+      await expect(service.update('s1', 'org-1', newSlot, admin, NOW)).resolves.toBeDefined();
+    });
+
+    it('o novo dia segue as regras de marcar (horário de funcionamento, a partir de amanhã, dia trancado, sem cruzar)', async () => {
+      await expect(service.update('s1', 'org-1', { date: '2026-10-24', startTime: '09:00', endTime: '12:00' }, self, NOW)).rejects.toThrow(BadRequestException);
+      await expect(service.update('s1', 'org-1', { date: '2026-10-14', startTime: '13:00', endTime: '15:00' }, self, NOW)).rejects.toThrow(BadRequestException);
+
+      shiftRepo.find.mockResolvedValue([{ id: 's2', date: '2026-10-22', startTime: '14:00', endTime: '16:00' }]);
+      await expect(service.update('s1', 'org-1', newSlot, self, NOW)).rejects.toThrow(ConflictException);
+      expect(shiftRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('pelo link do e-mail: mesmas regras do voluntário e devolve a visão com canChange', async () => {
+      const result = await service.rescheduleByToken('t1', newSlot, NOW);
+
+      expect(shiftRepo.findOne).toHaveBeenCalledWith({ where: { cancelToken: 't1', cancelledAt: expect.anything() } });
+      expect(result).toEqual(expect.objectContaining({ id: 's1', ...newSlot, institutionName: 'PUCPR', course: 'Direito', canChange: true }));
+      expect(notifier.shiftRescheduled).toHaveBeenCalled();
+      expect(realtime.publish).toHaveBeenCalledWith('org-1', 'shift.updated', ['2026-10-20', '2026-10-22'], undefined);
+    });
+  });
+
+  describe('meus horários e link de gerenciar', () => {
+    it('lista só os horários futuros do próprio voluntário, com canChange pela regra das 24h', async () => {
+      shiftRepo.find.mockResolvedValue([
+        { id: 'past', date: '2026-10-14', startTime: '09:00', endTime: '10:00' },
+        { id: 'soon', date: '2026-10-15', startTime: '09:00', endTime: '10:00', institutionName: 'PUCPR', course: 'Direito' },
+        { id: 'later', date: '2026-10-20', startTime: '09:00', endTime: '14:00', notes: 'Levo ração' },
+      ]);
+
+      const result = await service.mine('u1', 'org-1', NOW);
+
+      expect(result.map((shift) => [shift.id, shift.canChange])).toEqual([['soon', false], ['later', true]]);
+      expect(result[0]).toEqual(expect.objectContaining({ institutionName: 'PUCPR', course: 'Direito' }));
+      expect(result[1]).not.toHaveProperty('cancelToken');
+    });
+
+    it('abrir pelo token devolve o horário, o primeiro nome e canChange; já desmarcado é 404', async () => {
+      shiftRepo.findOne.mockResolvedValueOnce({ id: 's1', userId: 'u1', date: '2026-10-20', startTime: '09:00', endTime: '14:00', cancelToken: 't1' });
+      await expect(service.findByToken('t1', NOW)).resolves.toEqual(expect.objectContaining({ id: 's1', firstName: 'Isa', canChange: true }));
+
+      shiftRepo.findOne.mockResolvedValueOnce(null);
+      await expect(service.findByToken('t1', NOW)).rejects.toThrow(NotFoundException);
     });
   });
 
@@ -297,12 +425,14 @@ describe('VolunteerScheduleService', () => {
       expect(realtime.publish).not.toHaveBeenCalled();
     });
 
-    it('editar horário: shift.updated', async () => {
+    it('editar horário: shift.updated com o dia antigo e o novo', async () => {
       shiftRepo.findOne.mockResolvedValue(shift);
 
       await service.update('s1', 'org-1', { startTime: '10:00', endTime: '12:00' }, admin, NOW);
+      expect(realtime.publish).toHaveBeenLastCalledWith('org-1', 'shift.updated', ['2026-10-20', '2026-10-20'], 'u-admin');
 
-      expect(realtime.publish).toHaveBeenCalledWith('org-1', 'shift.updated', ['2026-10-20'], 'u-admin');
+      await service.update('s1', 'org-1', { date: '2026-10-22', startTime: '10:00', endTime: '12:00' }, admin, NOW);
+      expect(realtime.publish).toHaveBeenLastCalledWith('org-1', 'shift.updated', ['2026-10-20', '2026-10-22'], 'u-admin');
     });
 
     it('desmarcar pelo painel e pela sessão da LP; sem permissão não emite', async () => {

@@ -110,7 +110,7 @@ describe('MailService', () => {
 
       const [message] = mockSend.mock.calls[0] as any[];
       expect(message.html).toContain('src="https://lp-adoteapp.netlify.app/email/logo.png"');
-      expect(message.html).toContain('https://adotevl.org/?desmarcar=tok#agenda');
+      expect(message.html).toContain('https://adotevl.org/?gerenciar=tok#agenda');
     });
 
     it('escapa o nome digitado no cadastro (HTML no e-mail)', async () => {
@@ -125,15 +125,55 @@ describe('MailService', () => {
   describe('agenda de voluntariado', () => {
     const shift = { date: '2026-10-20', startTime: '09:00', endTime: '14:00', cancelToken: 'tok-123' };
 
-    it('confirmação do horário traz data, horário e o link de desmarcar na LP', async () => {
+    it('confirmação do horário traz data, horário e um único botão "Gerenciar agendamento" na LP', async () => {
       await service.sendShiftConfirmationEmail('isa@teste.com', 'Isa Kaori', shift);
 
       const [message] = mockSend.mock.calls[0] as any[];
       expect(message.subject).toBe('Voluntariado marcado: 20/10/2026 — AdoteVL');
       expect(message.html).toContain('20/10/2026');
       expect(message.html).toContain('09:00 às 14:00');
-      expect(message.html).toContain('https://adotevl.org/?desmarcar=tok-123#agenda');
+      expect(message.html).toContain('https://adotevl.org/?gerenciar=tok-123#agenda');
+      expect(message.html).toContain('Gerenciar agendamento');
+      expect(message.html).not.toContain('?desmarcar=');
       expect(message.html).toContain('24h');
+    });
+
+    it('reagendado pelo voluntário: horário antigo e novo, com o botão de gerenciar', async () => {
+      await service.sendShiftRescheduledEmail('isa@teste.com', 'Isa Kaori', shift, { date: '2026-10-22', startTime: '13:00', endTime: '15:00', cancelToken: 'tok-123' });
+
+      const [message] = mockSend.mock.calls[0] as any[];
+      expect(message.subject).toBe('Voluntariado reagendado: 22/10/2026 — AdoteVL');
+      expect(message.html).toContain('Antes: 20/10/2026, das 09:00 às 14:00');
+      expect(message.html).toContain('Agora: 22/10/2026, das 13:00 às 15:00');
+      expect(message.html).toContain('https://adotevl.org/?gerenciar=tok-123#agenda');
+    });
+
+    it('desmarcado pelo voluntário: confirma o horário desmarcado', async () => {
+      await service.sendShiftCancelledEmail('isa@teste.com', 'Isa Kaori', shift);
+
+      const [message] = mockSend.mock.calls[0] as any[];
+      expect(message.subject).toBe('Voluntariado desmarcado: 20/10/2026 — AdoteVL');
+      expect(message.html).toContain('20/10/2026, das 09:00 às 14:00');
+      expect(message.html).not.toContain('gerenciar=');
+    });
+
+    it('alterado pela equipe: avisa que foi a ONG, com o antigo, o novo e o botão de gerenciar', async () => {
+      await service.sendShiftChangedByTeamEmail('isa@teste.com', 'Isa Kaori', shift, { date: '2026-10-21', startTime: '09:00', endTime: '14:00', cancelToken: 'tok-123' });
+
+      const [message] = mockSend.mock.calls[0] as any[];
+      expect(message.subject).toBe('Seu voluntariado mudou: 21/10/2026 — AdoteVL');
+      expect(message.html).toContain('A equipe da ONG alterou');
+      expect(message.html).toContain('Antes: 20/10/2026');
+      expect(message.html).toContain('Agora: 21/10/2026');
+      expect(message.html).toContain('?gerenciar=tok-123');
+    });
+
+    it('cancelado pela equipe: avisa que foi a ONG', async () => {
+      await service.sendShiftCancelledByTeamEmail('isa@teste.com', 'Isa Kaori', shift);
+
+      const [message] = mockSend.mock.calls[0] as any[];
+      expect(message.subject).toBe('Seu voluntariado de 20/10/2026 foi cancelado — AdoteVL');
+      expect(message.html).toContain('A equipe da ONG cancelou');
     });
 
     it('confirmação do programa da faculdade traz "Programa: faculdade · curso" (escapado); sem programa a linha some', async () => {

@@ -120,3 +120,17 @@ describe('limites do cadastro (VS-04)', () => {
     expect(await errorsOf(CreatePetDto, pet({ rescueDate: '2025-01-31' }))).toEqual({});
   });
 });
+
+describe('localização (create e update)', () => {
+  it.each([CreatePetDto, UpdatePetDto])('%p aceita ABRIGO, LAR_TEMPORARIO e HOTEL, e sem valor', async (cls) => {
+    for (const location of ['ABRIGO', 'LAR_TEMPORARIO', 'HOTEL', undefined]) {
+      expect(await errorsOf(cls, pet({ location }))).toEqual({});
+    }
+  });
+
+  it.each([CreatePetDto, UpdatePetDto])('%p rejeita valor fora da lista', async (cls) => {
+    const errors = await errorsOf(cls, pet({ location: 'CASA' }));
+
+    expect(errors.location).toEqual(['Localização inválida. Use: ABRIGO, LAR_TEMPORARIO ou HOTEL.']);
+  });
+});

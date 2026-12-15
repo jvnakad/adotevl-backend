@@ -150,7 +150,7 @@ src/<feature>/
 - Desenvolvimento: `MAIL_DRIVER=smtp` + `SMTP_HOST`/`SMTP_PORT` envia por SMTP (nodemailer) para o Mailpit do adotevl-local (caixa em http://localhost:8025). Sem `MAIL_DRIVER` = Resend. Falha de envio vai para o log (`Logger`) e não derruba a ação.
 
 ## Módulos
-organization, organization-address, profile, user, auth, pet (+fotos), medical-record, team, volunteer, campaign, financial (entries/expenses/balance), partner, bank-account, adoption-form (+fotos), adoption-history, adoption-contract, autentique, webhooks, mail, storage.
+organization, organization-address, profile, user, auth, pet (+fotos, localização), medical-record (+lembretes), team, volunteer, campaign, financial (entries/expenses/balance), partner, bank-account, adoption-form (+fotos), adoption-history, adoption-contract, autentique, webhooks, mail, storage.
 
 ### financial — planilha do mês (`src/financial/budget`)
 - Gastos previstos por mês (a planilha que a ONG montava à parte): `financial_budget_items` (`month` 'AAAA-MM', descrição, categoria, `amount` decimal, `isPaid`/`paidAt`/`paidBy`, `recurring` = conta fixa, `recurringSourceId`, soft delete), `financial_budget_categories` (por organização, nome único entre as ativas sem acento/maiúscula, soft delete) e `financial_budget_months` (meses já abertos). Tudo com `organizationId` e FK CASCADE na organização.
@@ -186,9 +186,12 @@ Ficha do formulário público `/adocao` do front (`src/pages/Adoption/AdoptionFo
 - Nascimento: coluna `birth_date` (`date`, dia 1) exposta como `birthDate: 'YYYY-MM'` (transformer na entidade). Toda resposta de pet traz `ageLabel` calculado na hora em `pet-age.ts` (fuso de Brasília): "2 anos e 3 meses", "8 meses", "menos de 1 mês". `birthDate` é obrigatório no create **e** no update (formato AAAA-MM, sem mês futuro). Termo de adoção preenche "Idade do animal" com `petBirthWithAge` ("07/2024 (2 anos e 3 meses)").
 - `age` (anos) é legado: fica na entidade com `select: false` só porque `synchronize` apagaria a coluna antes da conversão; `PetService.onModuleInit` converte `age` → `birth_date` (mês do `created_at` − idade) e zera `age`.
 - `CreatePetDto`/`UpdatePetDto` validam `species` no catálogo e `animal` como raça da espécie enviada no mesmo payload (update que troca a raça manda a espécie junto).
+- Localização (`location`, enum `PetLocation`: `ABRIGO` | `LAR_TEMPORARIO` | `HOTEL`, default `ABRIGO` — pets antigos ficam "No abrigo"): opcional no create/update, vale para qualquer status (o painel esconde o selo do Adotado). `GET /pets?location=` só filtra na versão do painel (valor fora do enum = 400); a versão pública ignora o filtro e não expõe o campo (lar temporário é endereço de voluntário).
 
 ### medical-record
 - Registro médico não tem `organizationId`: pertence à organização do pet. Criar e listar conferem o pet na organização do usuário; buscar e editar filtram por `pet.organizationId`. Outra organização = 404 (não revela que existe). Ids com `ParseUUIDPipe`.
+- `MedicalReminderService`: rotina de hora em hora (`setInterval` com `unref`, primeira passada 1 min depois do boot; desligada em `NODE_ENV=test` e com `MEDICAL_REMINDERS_DISABLED=true`). Registro ativo com `nextDate`, pet ativo e não `ADOTADO` gera notificação `MEDICAL_REMINDER` (link `/pets?prontuario=<petId>`, `metadata` com `medicalRecordId`, `petId`, `recordType`, `nextDate`, `daysBefore`, `daysLeft`) 30 e 7 dias antes, para quem edita o Prontuário (equipe Admin ou Prontuário: Editar). Folga de 3 dias para a rotina parada (`MEDICAL_REMINDER_CATCH_UP_DAYS`); fora disso não manda aviso atrasado.
+- Dedupe em `medical_reminders` (só insert, único por registro + próxima data + etapa, `INSERT ... ON CONFLICT DO NOTHING RETURNING`): só quem grava a etapa avisa, então várias instâncias ou passadas não repetem. Mudou a `nextDate`: etapas novas. E2E chama `run()` direto.
 
 ### adoption-history
 - Entidade `adoption_history_events` (só insert): `adoptionFormId` (CASCADE), `organizationId`, `adopterName` (snapshot), `type` (`AdoptionHistoryType`), `fromStatus/toStatus`, `description` PT-BR pronta, `metadata` jsonb, `userId`, `userName` (snapshot). Índices (`organizationId`, `createdAt`) e (`adoptionFormId`).

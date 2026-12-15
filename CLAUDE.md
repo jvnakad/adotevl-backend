@@ -152,6 +152,14 @@ src/<feature>/
 ## Módulos
 organization, organization-address, profile, user, auth, pet (+fotos, localização), medical-record (+lembretes), team, volunteer, campaign, financial (entries/expenses/balance), partner, bank-account, adoption-form (+fotos), adoption-history, adoption-contract, autentique, webhooks, mail, storage.
 
+### financial — planilha do mês (`src/financial/budget`)
+- Gastos previstos por mês (a planilha que a ONG montava à parte): `financial_budget_items` (`month` 'AAAA-MM', descrição, categoria, `amount` decimal, `isPaid`/`paidAt`/`paidBy`, `recurring` = conta fixa, `recurringSourceId`, soft delete), `financial_budget_categories` (por organização, nome único entre as ativas sem acento/maiúscula, soft delete) e `financial_budget_months` (meses já abertos). Tudo com `organizationId` e FK CASCADE na organização.
+- **Marcar como pago só marca**: não lança saída em `financial_expenses` nem mexe no saldo (decisão da ONG).
+- Conta fixa: na **primeira abertura** de um mês (`openMonth`, chamado pelo `GET` e ao criar item), copia as fixas ativas do último mês aberto antes dele, mesmo valor e categoria, não pagas, mantendo a ordem. Dedupe por `UQ_financial_budget_items_recurring_source`. Mês já aberto não recebe cópia de novo (fixa criada ou alterada depois só vale para os meses ainda não abertos). Remover uma fixa = ela não volta nos meses seguintes ainda não abertos.
+- Categorias padrão (`DEFAULT_BUDGET_CATEGORIES`) criadas só quando a organização nunca teve nenhuma. Categoria removida continua aparecendo nos itens que já a usam (`category.isActive: false`), mas item novo não pode escolhê-la (400).
+- Rotas (`BudgetController`, tela Financeiro): `GET /financial/budget?month=` (Visualizar; `{ month, items, totals: { planned, paid, pending, count, paidCount }, byCategory }`, somas em centavos), `POST/PATCH/DELETE /financial/budget/items[/:id]` e `GET/POST/PATCH/DELETE /financial/budget/categories[/:id]` (Editar, exceto o GET). Outra organização = 404.
+- Atenção: entradas, despesas e saldo antigos (`financial_entries`/`financial_expenses`) ainda **não** têm `organizationId`.
+
 ### adoption-form
 Ficha do formulário público `/adocao` do front (`src/pages/Adoption/AdoptionFormPage.tsx`, payload em `src/mappers/adoptionForm.ts`) e gestão em `/adotantes`.
 - `POST /adoption-forms` público, multipart, 1–6 fotos em `photos`; retorna só `{ id, status, createdAt, message }`.

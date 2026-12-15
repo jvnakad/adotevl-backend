@@ -25,6 +25,7 @@ import { UserModule } from '../src/user/user.module';
 import { AuthModule } from '../src/auth/auth.module';
 import { PetModule } from '../src/pet/pet.module';
 import { MedicalRecordModule } from '../src/medical-record/medical-record.module';
+import { MedicalReminder } from '../src/medical-record/medical-reminder.entity';
 import { TeamModule } from '../src/team/team.module';
 import { VolunteerModule } from '../src/volunteer/volunteer.module';
 import { CampaignModule } from '../src/campaign/campaign.module';
@@ -75,6 +76,9 @@ import { MarketingCardTask } from '../src/marketing/entities/marketing-card-task
 import { MarketingCardAttachment } from '../src/marketing/entities/marketing-card-attachment.entity';
 import { MarketingCardComment } from '../src/marketing/entities/marketing-card-comment.entity';
 import { MarketingHistoryEvent } from '../src/marketing/entities/marketing-history-event.entity';
+import { FinancialBudgetCategory } from '../src/financial/budget/budget-category.entity';
+import { FinancialBudgetItem } from '../src/financial/budget/budget-item.entity';
+import { FinancialBudgetMonth } from '../src/financial/budget/budget-month.entity';
 
 /**
  * Trava de segurança do e2e: só roda contra Postgres local. DATABASE_URL tem de vir do processo e apontar para localhost ou 127.0.0.1.
@@ -125,6 +129,10 @@ class MockMailService {
     this.lastShiftConfirmation = shift;
   }
   async sendShiftCancelledByLockEmail() {}
+  async sendShiftRescheduledEmail() {}
+  async sendShiftCancelledEmail() {}
+  async sendShiftChangedByTeamEmail() {}
+  async sendShiftCancelledByTeamEmail() {}
   // Último código enviado por e-mail (o e2e da agenda lê daqui)
   lastScheduleCode: string | null = null;
   async sendScheduleCodeEmail(_to: string, _name: string, code: string) {
@@ -222,8 +230,8 @@ class MockAutentiqueModule {}
       type: 'postgres',
       url: process.env.DATABASE_URL,
       entities: [
-        AppMaintenance, Organization, Profile, User, Pet, PetPhoto, MedicalRecord, Team, TeamPermission, Volunteer,
-        Campaign, FinancialEntry, FinancialExpense, Partner, BankAccount, OrganizationAddress, AdoptionForm, AdoptionFormPhoto,
+        AppMaintenance, Organization, Profile, User, Pet, PetPhoto, MedicalRecord, MedicalReminder, Team, TeamPermission, Volunteer,
+        Campaign, FinancialEntry, FinancialExpense, FinancialBudgetCategory, FinancialBudgetItem, FinancialBudgetMonth, Partner, BankAccount, OrganizationAddress, AdoptionForm, AdoptionFormPhoto,
         AdoptionHistoryEvent, AdoptionContract, VolunteerApplication, VolunteerShift, ScheduleLock, ScheduleAccessCode, PasswordResetCode, RefreshToken, EmailChangeRequest, EmailChangeEvent, ScheduleInstitution, ProductType, Product, StockHistoryEvent,
         MarketingList, MarketingLabel, MarketingCard, MarketingCardMember, MarketingCardLabel, MarketingCardTask, MarketingCardAttachment, MarketingCardComment, MarketingHistoryEvent, Notification,
       ],

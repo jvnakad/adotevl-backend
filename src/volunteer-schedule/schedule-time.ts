@@ -24,6 +24,10 @@ export function addDays(date: string, days: number) {
 /** Instante em que o turno começa (horário de Brasília) */
 export const startsAt = (date: string, time: string) => new Date(`${date}T${time}:00-03:00`);
 
+/** Voluntário só altera ou desmarca o próprio horário até 24h antes do início */
+export const canChangeShift = (shift: { date: string; startTime: string }, now = new Date()) =>
+  (startsAt(shift.date, shift.startTime).getTime() - now.getTime()) / 3_600_000 >= CANCEL_MIN_HOURS;
+
 /** Sábado ou domingo ('YYYY-MM-DD', meio-dia UTC: sem risco de virar o dia) */
 export function isWeekend(date: string) {
   const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();

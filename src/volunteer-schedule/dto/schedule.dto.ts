@@ -24,6 +24,31 @@ export class ShiftTimesDto {
   notes?: string;
 }
 
+/** Trocar horário pelo painel: o dia é opcional (sem ele, fica o mesmo). */
+export class UpdateShiftDto extends ShiftTimesDto {
+  @ApiPropertyOptional({ description: 'Novo dia (AAAA-MM-DD). Sem ele, o horário continua no mesmo dia.' })
+  @IsOptional()
+  @Matches(DATE_PATTERN, DATE_MESSAGE)
+  @IsCalendarDate()
+  date?: string;
+}
+
+/** Reagendar pela LP (sessão ou link "Gerenciar agendamento"): dia e horário num passo só; faculdade e curso continuam. */
+export class RescheduleShiftDto {
+  @ApiProperty({ description: 'Novo dia (AAAA-MM-DD)' })
+  @Matches(DATE_PATTERN, DATE_MESSAGE)
+  @IsCalendarDate()
+  date: string;
+
+  @ApiProperty({ description: 'Início (HH:MM, passos de 30 min)' })
+  @Matches(TIME_PATTERN, TIME_MESSAGE)
+  startTime: string;
+
+  @ApiProperty({ description: 'Fim (HH:MM, passos de 30 min)' })
+  @Matches(TIME_PATTERN, TIME_MESSAGE)
+  endTime: string;
+}
+
 /** Marcar pela LP (sessão do código por e-mail): sempre para o próprio voluntário. */
 export class PublicCreateShiftDto extends ShiftTimesDto {
   @ApiProperty({ description: 'Dia (AAAA-MM-DD)' })
@@ -88,8 +113,14 @@ export class VerifyScheduleCodeDto extends RequestScheduleCodeDto {
 }
 
 export class CancelShiftByTokenDto {
-  @ApiProperty({ description: 'Token do link "Desmarcar" do e-mail' })
+  @ApiProperty({ description: 'Token do link do e-mail ("Gerenciar agendamento" ou o antigo "Desmarcar")' })
   @IsUUID('4', { message: 'Link de desmarcar inválido.' })
+  token: string;
+}
+
+export class RescheduleShiftByTokenDto extends RescheduleShiftDto {
+  @ApiProperty({ description: 'Token do link "Gerenciar agendamento" do e-mail' })
+  @IsUUID('4', { message: 'Link inválido.' })
   token: string;
 }
 

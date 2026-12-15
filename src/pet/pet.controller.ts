@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Put, Delete, Param, Body, Query, Request, UseGuards, UseInterceptors, UploadedFiles, ParseUUIDPipe } from '@nestjs/common';
+import { BadRequestException, Controller, Post, Get, Put, Delete, Param, Body, Query, Request, UseGuards, UseInterceptors, UploadedFiles, ParseUUIDPipe } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes, ApiBody } from '@nestjs/swagger';
 import { PaginationDto } from '../common/pagination.dto';
@@ -12,6 +12,7 @@ import { PetService, MAX_PET_PHOTOS, MAX_PHOTO_SIZE } from './pet.service';
 import { CreatePetDto } from './dto/create-pet.dto';
 import { UpdatePetDto } from './dto/update-pet.dto';
 import { PET_BREEDS_BY_SPECIES, PET_SPECIES } from './pet-catalog';
+import { PetLocation } from './pet.entity';
 
 @ApiTags('Pets')
 @Controller('pets')
@@ -33,7 +34,7 @@ export class PetController {
   @Get()
   @ApiBearerAuth()
   @UseGuards(OptionalJwtAuthGuard)
-  @ApiOperation({ summary: 'Listar pets', description: 'Rota pública. Sem login, filtra pelo organizationId da URL e retorna apenas os dados exibidos no site (id, name, sex, age, size, castration, about e url das fotos). Com login e acesso a Pets (Visualizar), usa a organização do usuário e retorna o pet completo. Filtros: organizationId, species, sex, size, castration (true/false), status (DISPONIVEL, EM_PROCESSO, ADOTADO), search (nome ou raça)' })
+  @ApiOperation({ summary: 'Listar pets', description: 'Rota pública. Sem login, filtra pelo organizationId da URL e retorna apenas os dados exibidos no site (id, name, sex, age, size, castration, about e url das fotos). Com login e acesso a Pets (Visualizar), usa a organização do usuário e retorna o pet completo. Filtros: organizationId, species, sex, size, castration (true/false), status (DISPONIVEL, EM_PROCESSO, ADOTADO), location (ABRIGO, LAR_TEMPORARIO, HOTEL; só com login, ignorado na versão pública), search (nome ou raça)' })
   async findAll(
     @Query() pagination: PaginationDto,
     @Request() req,
@@ -44,11 +45,15 @@ export class PetController {
     @Query('castration') castration?: string,
     @Query('status') status?: string,
     @Query('search') search?: string,
+    @Query('location') location?: string,
   ) {
     // Quem visualiza Pets recebe o pet completo; demais usuários e visitantes veem a versão pública
     const access = req.user ? await this.accessService.forUser(req.user.id) : null;
     if (access && (access.isAdmin || hasLevel(access.permissions[Screen.PETS], AccessLevel.VIEW))) {
-      return this.petService.findAll(pagination, { organizationId: req.user.organizationId, species, sex, size, castration, status, search });
+      if (location && !Object.values(PetLocation).includes(location as PetLocation)) {
+        throw new BadRequestException('Localização inválida. Use: ABRIGO, LAR_TEMPORARIO ou HOTEL.');
+      }
+      return this.petService.findAll(pagination, { organizationId: req.user.organizationId, species, sex, size, castration, status, location, search });
     }
     return this.petService.findAllPublic(pagination, { organizationId, species, sex, size, castration, status, search });
   }
@@ -110,6 +115,6 @@ export class PetController {
   @UseGuards(JwtAuthGuard, AccessGuard)
   @ApiOperation({ summary: 'Remover foto do pet', description: 'Acesso: Pets (Editar)' })
   removePhoto(@Param('id', ParseUUIDPipe) id: string, @Param('photoId', ParseUUIDPipe) photoId: string, @Request() req) {
-    return this.petService.removePhoto(id, photoId, req.user.organizationId);
+    return this.petService.removePhoto(id, photoId, req.user.organizationId, req.user.id);
   }
 }

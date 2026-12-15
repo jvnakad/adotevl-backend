@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { Between, DataSource, IsNull, Repository } from 'typeorm';
+import { Between, DataSource, IsNull, MoreThanOrEqual, Repository } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { VolunteerShift } from './volunteer-shift.entity';
 import { ScheduleLock } from './schedule-lock.entity';
@@ -9,9 +9,10 @@ import { programOf } from './schedule-access.service';
 import { User } from '../user/user.entity';
 import { MailService } from '../mail/mail.service';
 import { ScheduleRealtimeService } from './schedule-realtime.service';
+import { ScheduleNotifier } from './schedule-notifier.service';
 import {
   addDays,
-  CANCEL_MIN_HOURS,
+  canChangeShift,
   MAX_DAYS_AHEAD,
   monthRange,
   MONTH_PATTERN,
@@ -26,6 +27,14 @@ export interface ScheduleActor {
   canManage: boolean;
   /** Ação vinda da LP: o evento em tempo real não leva autor nem clientId */
   public?: boolean;
+}
+
+/** Novo dia e horário (reagendar). Sem `date`, fica o mesmo dia; sem `notes`, a observação continua. */
+export interface ShiftChangeInput {
+  date?: string;
+  startTime: string;
+  endTime: string;
+  notes?: string;
 }
 
 /** Quem olha a agenda: equipe Admin vê nomes; `userId` null = LP sem identificação. */
@@ -47,6 +56,7 @@ export interface BookShiftInput {
   course?: string;
 }
 
+const TOO_LATE = 'Faltam menos de 24h para o horário. Fale com a ONG pelo WhatsApp.';
 const INSTITUTION_UNAVAILABLE = 'Essa faculdade não está mais disponível, escolha outra.';
 
 const overlaps = (a: { startTime: string; endTime: string }, b: { startTime: string; endTime: string }) =>
@@ -64,6 +74,7 @@ export class VolunteerScheduleService {
     private readonly mailService: MailService,
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly realtime: ScheduleRealtimeService,
+    private readonly notifier: ScheduleNotifier,
   ) {}
 
   /** Mês da agenda. Nomes só para a equipe Admin; o próprio voluntário se vê como "Você". */
@@ -143,28 +154,64 @@ export class VolunteerScheduleService {
     return saved;
   }
 
-  /** Troca o horário (mesmas regras de marcar + 24h para o voluntário). */
-  async update(id: string, organizationId: string, input: Pick<BookShiftInput, 'startTime' | 'endTime' | 'notes'>, actor: ScheduleActor, now = new Date()) {
+  /**
+   * Troca dia e/ou horário (mesmas regras de marcar + 24h para o voluntário). Faculdade, curso e o link do e-mail continuam.
+   * Mudou dia ou horário: o voluntário reagendando recebe o e-mail com o antigo e o novo e a equipe é avisada no sino;
+   * a equipe mexendo no horário de outra pessoa manda o e-mail "a ONG alterou".
+   */
+  async update(id: string, organizationId: string, input: ShiftChangeInput, actor: ScheduleActor, now = new Date()) {
     const shift = await this.findActive(id, organizationId);
     this.assertCanChange(shift, actor, now);
-    const next = { ...shift, ...input };
+    const next = {
+      organizationId,
+      date: input.date ?? shift.date,
+      startTime: input.startTime,
+      endTime: input.endTime,
+      notes: input.notes === undefined ? shift.notes : input.notes?.trim() || null,
+    };
     await this.validateSlot(next, shift.userId, now, shift.id);
-    await this.shiftRepository.update(id, {
-      startTime: next.startTime,
-      endTime: next.endTime,
-      notes: next.notes?.trim() || null,
-      updatedBy: actor.id,
+    await this.shiftRepository.update(id, { date: next.date, startTime: next.startTime, endTime: next.endTime, notes: next.notes, updatedBy: actor.id });
+    const updated = { ...shift, ...next };
+    await this.realtime.publish(organizationId, 'shift.updated', [shift.date, next.date], this.actorIdOf(actor));
+
+    const moved = shift.date !== next.date || shift.startTime !== next.startTime || shift.endTime !== next.endTime;
+    if (moved) await this.afterReschedule(shift, updated, actor);
+    return updated;
+  }
+
+  /** Horários futuros do próprio voluntário ("Meus horários" da LP), com `canChange` = ainda dá para reagendar/desmarcar. */
+  async mine(userId: string, organizationId: string, now = new Date()) {
+    const shifts = await this.shiftRepository.find({
+      where: { userId, organizationId, cancelledAt: IsNull(), date: MoreThanOrEqual(todayInBrazil(now)) },
+      order: { date: 'ASC', startTime: 'ASC' },
     });
-    await this.realtime.publish(organizationId, 'shift.updated', [shift.date], this.actorIdOf(actor));
-    return { ...next, notes: next.notes?.trim() || null };
+    return shifts.filter((shift) => startsAt(shift.date, shift.startTime) > now).map((shift) => this.ownView(shift, now));
+  }
+
+  /** Link "Gerenciar agendamento" do e-mail: o horário com as opções (o token é o mesmo do antigo link "Desmarcar"). */
+  async findByToken(cancelToken: string, now = new Date()) {
+    const shift = await this.shiftRepository.findOne({ where: { cancelToken, cancelledAt: IsNull() } });
+    if (!shift) throw new NotFoundException('Horário não encontrado ou já desmarcado.');
+    const [user] = await this.dataSource.query('SELECT full_name AS name FROM users WHERE id = $1', [shift.userId]);
+    return { ...this.ownView(shift, now), firstName: String(user?.name ?? '').trim().split(/\s+/)[0] || null };
+  }
+
+  /** Reagendar pelo link do e-mail: mesmas regras do voluntário (24h, horário de funcionamento, sem cruzar). */
+  async rescheduleByToken(cancelToken: string, input: Required<Pick<ShiftChangeInput, 'date' | 'startTime' | 'endTime'>>, now = new Date()) {
+    const shift = await this.shiftRepository.findOne({ where: { cancelToken, cancelledAt: IsNull() } });
+    if (!shift) throw new NotFoundException('Horário não encontrado ou já desmarcado.');
+    const updated = await this.update(shift.id, shift.organizationId, { date: input.date, startTime: input.startTime, endTime: input.endTime }, { id: shift.userId, canManage: false, public: true }, now);
+    return this.ownView(updated, now);
   }
 
   async cancel(id: string, organizationId: string, actor: ScheduleActor, now = new Date()) {
     const shift = await this.findActive(id, organizationId);
     this.assertCanChange(shift, actor, now);
-    const reason = shift.userId === actor.id ? 'Desmarcado pelo voluntário' : 'Removido pela equipe';
+    const byVolunteer = shift.userId === actor.id;
+    const reason = byVolunteer ? 'Desmarcado pelo voluntário' : 'Removido pela equipe';
     await this.shiftRepository.update(id, { cancelledAt: now, cancelReason: reason, updatedBy: actor.id });
     await this.realtime.publish(organizationId, 'shift.cancelled', [shift.date], this.actorIdOf(actor));
+    await this.afterCancel(shift, byVolunteer);
     return { message: 'Horário desmarcado.' };
   }
 
@@ -175,6 +222,7 @@ export class VolunteerScheduleService {
     this.assertCanChange(shift, { id: shift.userId, canManage: false }, now);
     await this.shiftRepository.update(shift.id, { cancelledAt: now, cancelReason: 'Desmarcado pelo voluntário', updatedBy: shift.userId });
     await this.realtime.publish(shift.organizationId, 'shift.cancelled', [shift.date]);
+    await this.afterCancel(shift, true);
     return { message: 'Horário desmarcado.', date: shift.date, startTime: shift.startTime, endTime: shift.endTime };
   }
 
@@ -222,6 +270,41 @@ export class VolunteerScheduleService {
     return user ? programOf(user) : null;
   }
 
+  /** Visão do próprio voluntário (LP): sem nome, com faculdade/curso e `canChange` (24h). */
+  ownView(shift: VolunteerShift, now = new Date()) {
+    return {
+      id: shift.id,
+      date: shift.date,
+      startTime: shift.startTime,
+      endTime: shift.endTime,
+      notes: shift.notes ?? null,
+      institutionName: shift.institutionName ?? null,
+      course: shift.course ?? null,
+      canChange: canChangeShift(shift, now),
+    };
+  }
+
+  /** E-mail e sino depois de reagendar (falha de envio só vai para o log: a troca já foi gravada). */
+  private async afterReschedule(before: VolunteerShift, after: VolunteerShift, actor: ScheduleActor) {
+    const user = await this.userRepository.findOne({ where: { id: before.userId } });
+    const byVolunteer = before.userId === actor.id;
+    if (user?.email) {
+      if (byVolunteer) await this.mailService.sendShiftRescheduledEmail(user.email, user.fullName, before, after);
+      else await this.mailService.sendShiftChangedByTeamEmail(user.email, user.fullName, before, after);
+    }
+    if (byVolunteer) await this.notifier.shiftRescheduled(before.organizationId, before.userId, before.id, before, after);
+  }
+
+  /** Confirmação para quem desmarcou e sino da equipe; removido pela equipe: e-mail avisando o voluntário. */
+  private async afterCancel(shift: VolunteerShift, byVolunteer: boolean) {
+    const user = await this.userRepository.findOne({ where: { id: shift.userId } });
+    if (user?.email) {
+      if (byVolunteer) await this.mailService.sendShiftCancelledEmail(user.email, user.fullName, shift);
+      else await this.mailService.sendShiftCancelledByTeamEmail(user.email, user.fullName, shift);
+    }
+    if (byVolunteer) await this.notifier.shiftCancelled(shift.organizationId, shift.userId, shift);
+  }
+
   private actorIdOf(actor: ScheduleActor) {
     return actor.public ? undefined : actor.id;
   }
@@ -243,8 +326,7 @@ export class VolunteerScheduleService {
   private assertCanChange(shift: VolunteerShift, actor: ScheduleActor, now: Date) {
     if (actor.canManage) return;
     if (shift.userId !== actor.id) throw new ForbiddenException('Você só pode alterar o seu próprio horário.');
-    const hoursLeft = (startsAt(shift.date, shift.startTime).getTime() - now.getTime()) / 3_600_000;
-    if (hoursLeft < CANCEL_MIN_HOURS) throw new ForbiddenException('Faltam menos de 24h para o horário. Fale com a ONG pelo WhatsApp.');
+    if (!canChangeShift(shift, now)) throw new ForbiddenException(TOO_LATE);
   }
 
   private async validateSlot(slot: { organizationId: string; date: string; startTime: string; endTime: string }, userId: string, now: Date, ignoreId?: string) {

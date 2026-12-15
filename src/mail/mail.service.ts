@@ -4,6 +4,10 @@ import { createTransport, Transporter } from 'nodemailer';
 import { button, channelList, emailLayout, escapeHtml, firstName, highlight, highlightText, ORG_CHANNELS, paragraph } from './email-layout';
 import { formatDateBR } from '../volunteer-schedule/schedule-time';
 
+type ShiftSlot = { date: string; startTime: string; endTime: string };
+/** '06/10/2026, das 09:00 às 14:00' */
+const slotText = (slot: ShiftSlot) => `${formatDateBR(slot.date)}, das ${slot.startTime} às ${slot.endTime}`;
+
 /**
  * Envio de e-mails. Produção: Resend. Desenvolvimento: `MAIL_DRIVER=smtp` manda para um SMTP local
  * (Mailpit do adotevl-local, caixa em http://localhost:8025) sem precisar de chave.
@@ -160,10 +164,14 @@ export class MailService {
     return (process.env.LANDING_URL || 'http://localhost:4321').replace(/\/$/, '');
   }
 
-  /** Horário marcado na agenda, com o link "Desmarcar" (abre a agenda na LP). */
+  /** "Gerenciar agendamento": abre na LP o horário com Reagendar e Desmarcar. O antigo `?desmarcar=` segue funcionando. */
+  private manageUrl(cancelToken: string) {
+    return `${this.landingUrl()}/?gerenciar=${cancelToken}#agenda`;
+  }
+
+  /** Horário marcado na agenda, com o botão "Gerenciar agendamento" (reagendar ou desmarcar na LP). */
   async sendShiftConfirmationEmail(to: string, name: string, shift: { date: string; startTime: string; endTime: string; cancelToken: string; institutionName?: string | null; course?: string | null }) {
     const date = formatDateBR(shift.date);
-    const cancelUrl = `${this.landingUrl()}/?desmarcar=${shift.cancelToken}#agenda`;
     await this.send(
       to,
       `Voluntariado marcado: ${date} — AdoteVL`,
@@ -175,8 +183,84 @@ export class MailService {
           paragraph(`Seu voluntariado está marcado para <strong>${date}</strong>, das <strong>${shift.startTime} às ${shift.endTime}</strong>.`),
           ...(shift.institutionName && shift.course ? [paragraph(`Programa: <strong>${escapeHtml(shift.institutionName)} · ${escapeHtml(shift.course)}</strong>`)] : []),
           paragraph(`Endereço do abrigo e combinados do dia chegam pelo grupo de voluntários. Dúvidas? Fale com a gente pelo <a href="${ORG_CHANNELS.whatsapp}" style="color:#fd5028;font-weight:700;text-decoration:none;">WhatsApp</a>.`),
-          paragraph('Não vai conseguir ir? Desmarque com pelo menos 24h de antecedência:'),
-          button(cancelUrl, 'Desmarcar horário'),
+          paragraph('Precisa mudar? Reagende ou desmarque com pelo menos 24h de antecedência:'),
+          button(this.manageUrl(shift.cancelToken), 'Gerenciar agendamento'),
+        ].join(''),
+      }),
+    );
+  }
+
+  /** O próprio voluntário reagendou: horário antigo e novo, com o mesmo botão de gerenciar. */
+  async sendShiftRescheduledEmail(to: string, name: string, before: ShiftSlot, after: ShiftSlot & { cancelToken: string }) {
+    const date = formatDateBR(after.date);
+    await this.send(
+      to,
+      `Voluntariado reagendado: ${date} — AdoteVL`,
+      emailLayout({
+        preheader: `Agora te esperamos em ${date}, das ${after.startTime} às ${after.endTime}.`,
+        eyebrow: 'te esperamos!',
+        title: `Horário reagendado, ${firstName(name)}!`,
+        body: [
+          paragraph(`<span style="text-decoration:line-through;">Antes: ${slotText(before)}</span>`),
+          paragraph(`<strong>Agora: ${slotText(after)}</strong>`),
+          paragraph('Precisa mudar de novo? Dá para reagendar ou desmarcar até 24h antes:'),
+          button(this.manageUrl(after.cancelToken), 'Gerenciar agendamento'),
+        ].join(''),
+      }),
+    );
+  }
+
+  /** O próprio voluntário desmarcou (pela LP, pelo link do e-mail ou pelo sistema). */
+  async sendShiftCancelledEmail(to: string, name: string, shift: ShiftSlot) {
+    const date = formatDateBR(shift.date);
+    await this.send(
+      to,
+      `Voluntariado desmarcado: ${date} — AdoteVL`,
+      emailLayout({
+        preheader: `Desmarcamos seu horário de ${date}. Obrigado por avisar!`,
+        title: `Tudo certo, ${firstName(name)}!`,
+        body: [
+          paragraph(`Desmarcamos seu voluntariado de <strong>${slotText(shift)}</strong>. Obrigado por avisar com antecedência!`),
+          paragraph('Quando quiser voltar, a agenda continua aberta:'),
+          button(`${this.landingUrl()}/#agenda`, 'Ver a agenda'),
+        ].join(''),
+      }),
+    );
+  }
+
+  /** A equipe trocou o dia ou o horário pelo sistema (ex.: o voluntário ligou pedindo). */
+  async sendShiftChangedByTeamEmail(to: string, name: string, before: ShiftSlot, after: ShiftSlot & { cancelToken: string }) {
+    const date = formatDateBR(after.date);
+    await this.send(
+      to,
+      `Seu voluntariado mudou: ${date} — AdoteVL`,
+      emailLayout({
+        preheader: `A equipe da ONG alterou seu horário para ${date}, das ${after.startTime} às ${after.endTime}.`,
+        title: `Olá, ${firstName(name)}!`,
+        body: [
+          paragraph('A equipe da ONG alterou o seu horário de voluntariado:'),
+          paragraph(`<span style="text-decoration:line-through;">Antes: ${slotText(before)}</span>`),
+          paragraph(`<strong>Agora: ${slotText(after)}</strong>`),
+          paragraph(`Não combinou essa mudança ou o novo horário não dá? Reagende ou desmarque até 24h antes, ou fale com a gente pelo <a href="${ORG_CHANNELS.whatsapp}" style="color:#fd5028;font-weight:700;text-decoration:none;">WhatsApp</a>.`),
+          button(this.manageUrl(after.cancelToken), 'Gerenciar agendamento'),
+        ].join(''),
+      }),
+    );
+  }
+
+  /** A equipe removeu o horário pelo sistema (dia trancado tem e-mail próprio, com o recado). */
+  async sendShiftCancelledByTeamEmail(to: string, name: string, shift: ShiftSlot) {
+    const date = formatDateBR(shift.date);
+    await this.send(
+      to,
+      `Seu voluntariado de ${date} foi cancelado — AdoteVL`,
+      emailLayout({
+        preheader: `A equipe da ONG cancelou seu horário de ${date}.`,
+        title: `Olá, ${firstName(name)}!`,
+        body: [
+          paragraph(`A equipe da ONG cancelou o seu voluntariado de <strong>${slotText(shift)}</strong>.`),
+          paragraph(`Dúvidas? Fale com a gente pelo <a href="${ORG_CHANNELS.whatsapp}" style="color:#fd5028;font-weight:700;text-decoration:none;">WhatsApp</a>. Se quiser, escolha outro dia na agenda:`),
+          button(`${this.landingUrl()}/#agenda`, 'Ver a agenda'),
         ].join(''),
       }),
     );
@@ -207,10 +291,10 @@ export class MailService {
       to,
       'Seu código para a agenda — AdoteVL',
       emailLayout({
-        preheader: 'Use o código para marcar seu voluntariado.',
+        preheader: 'Use o código para marcar ou ver seus horários.',
         title: `Olá, ${firstName(name)}!`,
         body: [
-          paragraph('Use este código para marcar seu voluntariado na agenda:'),
+          paragraph('Use este código para marcar ou ver seus horários na agenda:'),
           highlight(code),
           paragraph('Ele vale por 5 minutos. Se não foi você que pediu, ignore este e-mail.'),
         ].join(''),

@@ -12,11 +12,12 @@ import { PublicScheduleController } from './public-schedule.controller';
 import { ScheduleInstitutionService } from './schedule-institution.service';
 import { ScheduleInstitutionController } from './schedule-institution.controller';
 import { ScheduleRealtimeService } from './schedule-realtime.service';
+import { ScheduleNotifier } from './schedule-notifier.service';
 
 // AccessModule e ThrottlerModule (UserModule) são globais
 @Module({
   imports: [TypeOrmModule.forFeature([VolunteerShift, ScheduleLock, ScheduleAccessCode, ScheduleInstitution, User])],
   controllers: [VolunteerScheduleController, ScheduleInstitutionController, PublicScheduleController],
-  providers: [VolunteerScheduleService, ScheduleAccessService, ScheduleInstitutionService, ScheduleRealtimeService],
+  providers: [VolunteerScheduleService, ScheduleAccessService, ScheduleInstitutionService, ScheduleRealtimeService, ScheduleNotifier],
 })
 export class VolunteerScheduleModule {}

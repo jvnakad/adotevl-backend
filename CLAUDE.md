@@ -179,6 +179,9 @@ Ficha do formulário público `/adocao` do front (`src/pages/Adoption/AdoptionFo
 - `age` (anos) é legado: fica na entidade com `select: false` só porque `synchronize` apagaria a coluna antes da conversão; `PetService.onModuleInit` converte `age` → `birth_date` (mês do `created_at` − idade) e zera `age`.
 - `CreatePetDto`/`UpdatePetDto` validam `species` no catálogo e `animal` como raça da espécie enviada no mesmo payload (update que troca a raça manda a espécie junto).
 
+### medical-record
+- Registro médico não tem `organizationId`: pertence à organização do pet. Criar e listar conferem o pet na organização do usuário; buscar e editar filtram por `pet.organizationId`. Outra organização = 404 (não revela que existe). Ids com `ParseUUIDPipe`.
+
 ### adoption-history
 - Entidade `adoption_history_events` (só insert): `adoptionFormId` (CASCADE), `organizationId`, `adopterName` (snapshot), `type` (`AdoptionHistoryType`), `fromStatus/toStatus`, `description` PT-BR pronta, `metadata` jsonb, `userId`, `userName` (snapshot). Índices (`organizationId`, `createdAt`) e (`adoptionFormId`).
 - `AdoptionHistoryService.record(params, manager?)` / `recordMany` — passe o `EntityManager` para gravar na mesma transação; `userName` é resolvido do `User` (sem usuário = "Formulário público").

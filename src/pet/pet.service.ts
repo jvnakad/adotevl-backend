@@ -15,6 +15,8 @@ import { StorageService } from '../storage/storage.service';
 import { petAgeLabel } from './pet-age';
 import { ScreenRealtimeService, ScreenChangeKind } from '../realtime/screen-realtime.service';
 import { Screen } from '../access/access';
+import { DEFAULT_PHOTO_FOCUS, parsePhotoFocus } from './pet-photo-focus';
+import { UpdatePetPhotoDto } from './dto/update-pet-photo.dto';
 
 export const MAX_PET_PHOTOS = 10;
 export const MAX_PHOTO_SIZE = 5 * 1024 * 1024;
@@ -109,7 +111,8 @@ export class PetService implements OnModuleInit {
         size: pet.size,
         castration: pet.castration,
         about: pet.about,
-        fotos: (pet.fotos ?? []).map((foto) => ({ url: foto.url })),
+        // Ponto de foco: o site corta a foto mantendo esse ponto à vista
+        fotos: (pet.fotos ?? []).map((foto) => ({ url: foto.url, focusX: foto.focusX ?? DEFAULT_PHOTO_FOCUS.x, focusY: foto.focusY ?? DEFAULT_PHOTO_FOCUS.y })),
       })),
     };
   }
@@ -180,11 +183,13 @@ export class PetService implements OnModuleInit {
     return { message: 'Pet desativado com sucesso.' };
   }
 
-  async addPhotos(petId: string, files: Express.Multer.File[], organizationId: string, createdBy: string = null) {
+  /** `focus`: campo multipart opcional, JSON com um { x, y } por arquivo (ver parsePhotoFocus). */
+  async addPhotos(petId: string, files: Express.Multer.File[], organizationId: string, createdBy: string = null, focus?: unknown) {
     if (!files?.length) throw new BadRequestException('Envie ao menos uma foto no campo "photos".');
 
     const invalid = files.find((file) => !ALLOWED_PHOTO_TYPES.includes(file.mimetype));
     if (invalid) throw new BadRequestException('Formato inválido. Envie apenas imagens JPEG, PNG ou WEBP.');
+    const focusByFile = parsePhotoFocus(focus, files.length);
 
     const pet = await this.petRepository.findOne({ where: { id: petId, organizationId, isActive: true } });
     if (!pet) throw new NotFoundException('Pet não encontrado.');
@@ -204,7 +209,10 @@ export class PetService implements OnModuleInit {
         uploaded.push({ path, url });
       }
       const photos = this.photoRepository.create(
-        uploaded.map(({ path, url }) => ({ petId, url, storagePath: path, createdBy })),
+        uploaded.map(({ path, url }, i) => {
+          const { x, y } = focusByFile?.[i] ?? DEFAULT_PHOTO_FOCUS;
+          return { petId, url, storagePath: path, focusX: x, focusY: y, createdBy };
+        }),
       );
       await this.photoRepository.save(photos);
     } catch (error) {
@@ -215,6 +223,16 @@ export class PetService implements OnModuleInit {
 
     await this.changed(organizationId, 'updated', petId, createdBy);
     return this.findOne(petId, organizationId);
+  }
+
+  /** Enquadramento de uma foto já salva. */
+  async updatePhotoFocus(petId: string, photoId: string, dto: UpdatePetPhotoDto, organizationId: string, actorId: string = null) {
+    await this.assertOwned(petId, organizationId);
+    const photo = await this.photoRepository.findOne({ where: { id: photoId, petId } });
+    if (!photo) throw new NotFoundException('Foto não encontrada.');
+    await this.photoRepository.update(photo.id, { focusX: dto.focusX, focusY: dto.focusY });
+    await this.changed(organizationId, 'updated', petId, actorId);
+    return { id: photo.id, url: photo.url, focusX: dto.focusX, focusY: dto.focusY };
   }
 
   async removePhoto(petId: string, photoId: string, organizationId: string, actorId: string = null) {

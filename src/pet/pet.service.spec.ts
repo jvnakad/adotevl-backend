@@ -143,7 +143,7 @@ describe('PetService', () => {
 
     const result = await service.findAllPublic(pagination, { organizationId: 'org-1' });
 
-    expect(result.data[0]).toEqual({ id: 'p1', name: 'Bob', species: 'Cachorro', animal: 'Vira-lata', sex: 'Macho', birthDate: '2024-07', ageLabel: '2 anos e 3 meses', size: 'Medio', castration: true, about: 'Dócil', fotos: [{ url: 'u' }] });
+    expect(result.data[0]).toEqual({ id: 'p1', name: 'Bob', species: 'Cachorro', animal: 'Vira-lata', sex: 'Macho', birthDate: '2024-07', ageLabel: '2 anos e 3 meses', size: 'Medio', castration: true, about: 'Dócil', fotos: [{ url: 'u', focusX: 50, focusY: 50 }] });
     // Ordenado por nome para o select do formulário de adoção
     expect(petRepo.findAndCount).toHaveBeenCalledWith(expect.objectContaining({ order: { name: 'ASC' } }));
   });
@@ -313,7 +313,30 @@ describe('PetService', () => {
       expect(path).toMatch(/^p1\/[0-9a-f-]{36}\.jpg$/);
       expect(buffer).toBeInstanceOf(Buffer);
       expect(mimetype).toBe('image/jpeg');
-      expect(photoRepo.save).toHaveBeenCalledWith([{ petId: 'p1', url: `https://cdn/${path}`, storagePath: path, createdBy: 'user-1' }]);
+      expect(photoRepo.save).toHaveBeenCalledWith([{ petId: 'p1', url: `https://cdn/${path}`, storagePath: path, focusX: 50, focusY: 50, createdBy: 'user-1' }]);
+    });
+
+    it('grava o enquadramento de cada foto na ordem dos arquivos', async () => {
+      await service.addPhotos('p1', [file('a.jpg'), file('b.jpg')], 'org-1', 'user-1', '[{"x":50,"y":50},{"x":40,"y":20}]');
+
+      expect(photoRepo.save.mock.calls[0][0].map(({ focusX, focusY }) => [focusX, focusY])).toEqual([[50, 50], [40, 20]]);
+    });
+
+    it.each([
+      ['JSON inválido', '{x:1', 'lista JSON'],
+      ['não é lista', '{"x":1,"y":2}', 'lista JSON'],
+      ['quantidade diferente da de arquivos', '[{"x":50,"y":50}]', 'um item de "focus" por foto (2 foto(s), 1 item(ns))'],
+      ['valor fora de 0 a 100', '[{"x":50,"y":50},{"x":101,"y":20}]', 'inteiros de 0 a 100'],
+      ['valor negativo', '[{"x":-1,"y":50},{"x":1,"y":20}]', 'inteiros de 0 a 100'],
+      ['valor não inteiro', '[{"x":50.5,"y":50},{"x":1,"y":20}]', 'inteiros de 0 a 100'],
+      ['campo faltando', '[{"x":50},{"x":1,"y":20}]', 'inteiros de 0 a 100'],
+      ['campo repetido no multipart', ['[]', '[]'], 'lista JSON'],
+    ])('recusa enquadramento com %s antes de enviar ao storage', async (_case, focus, message) => {
+      const promise = service.addPhotos('p1', [file('a.jpg'), file('b.jpg')], 'org-1', 'user-1', focus);
+
+      await expect(promise).rejects.toThrow(BadRequestException);
+      await expect(service.addPhotos('p1', [file('a.jpg'), file('b.jpg')], 'org-1', 'user-1', focus)).rejects.toThrow(message);
+      expect(storage.upload).not.toHaveBeenCalled();
     });
 
     it('remove do storage os arquivos já enviados quando algo falha', async () => {
@@ -323,6 +346,33 @@ describe('PetService', () => {
 
       expect(storage.remove).toHaveBeenCalledWith([expect.stringMatching(/^p1\//)]);
       expect(photoRepo.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updatePhotoFocus', () => {
+    beforeEach(() => petRepo.findOne.mockResolvedValue({ id: 'p1' }));
+
+    it('grava o foco e devolve a foto', async () => {
+      photoRepo.findOne.mockResolvedValue({ id: 'f1', url: 'u', focusX: 50, focusY: 50 });
+
+      const result = await service.updatePhotoFocus('p1', 'f1', { focusX: 40, focusY: 20 }, 'org-1', 'user-1');
+
+      expect(photoRepo.findOne).toHaveBeenCalledWith({ where: { id: 'f1', petId: 'p1' } });
+      expect(photoRepo.update).toHaveBeenCalledWith('f1', { focusX: 40, focusY: 20 });
+      expect(result).toEqual({ id: 'f1', url: 'u', focusX: 40, focusY: 20 });
+    });
+
+    it('foto de outro pet: 404', async () => {
+      photoRepo.findOne.mockResolvedValue(null);
+
+      await expect(service.updatePhotoFocus('p1', 'f9', { focusX: 1, focusY: 1 }, 'org-1')).rejects.toThrow('Foto não encontrada.');
+      expect(photoRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('pet de outra organização: 404', async () => {
+      petRepo.findOne.mockResolvedValue(null);
+
+      await expect(service.updatePhotoFocus('p1', 'f1', { focusX: 1, focusY: 1 }, 'org-B')).rejects.toThrow(NotFoundException);
     });
   });
 

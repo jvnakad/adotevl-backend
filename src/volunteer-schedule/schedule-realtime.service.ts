@@ -9,7 +9,7 @@ export const scheduleRoom = (organizationId: string) => `${SCHEDULE_ROOM}:${orga
 
 export const SCHEDULE_CHANGED_EVENT = 'schedule.changed';
 
-export type ScheduleChangeKind = 'shift.created' | 'shift.updated' | 'shift.cancelled' | 'lock.created' | 'lock.removed' | 'institutions.changed';
+export type ScheduleChangeKind = 'shift.created' | 'shift.updated' | 'shift.cancelled' | 'lock.created' | 'lock.removed' | 'institutions.changed' | 'hours.changed';
 
 /**
  * Avisa o painel da Agenda (room `schedule:<orgId>`, Agenda Visualizar+, checado no join e a cada emissão) de que algo mudou.

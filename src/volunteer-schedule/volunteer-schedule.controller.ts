@@ -1,11 +1,12 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AccessGuard } from '../access/access.guard';
 import { RequireAccess } from '../access/access.decorator';
 import { AccessLevel, hasLevel, Screen } from '../access/access';
 import { VolunteerScheduleService } from './volunteer-schedule.service';
-import { CreateScheduleLockDto, CreateShiftDto, UpdateShiftDto } from './dto/schedule.dto';
+import { CreateScheduleLockDto, CreateShiftDto, UpdateScheduleHoursDto, UpdateShiftDto } from './dto/schedule.dto';
+import { ScheduleHoursService } from './schedule-hours.service';
 
 /** Quem gerencia a agenda (Editar em Agenda): marca/remove por qualquer um e ignora as 24h */
 const actorOf = (req) => ({ id: req.user.id, canManage: !!req.access?.isAdmin || hasLevel(req.access?.permissions?.[Screen.SCHEDULE], AccessLevel.EDIT) });
@@ -15,7 +16,10 @@ const actorOf = (req) => ({ id: req.user.id, canManage: !!req.access?.isAdmin ||
 @UseGuards(JwtAuthGuard, AccessGuard)
 @Controller('schedule')
 export class VolunteerScheduleController {
-  constructor(private readonly scheduleService: VolunteerScheduleService) {}
+  constructor(
+    private readonly scheduleService: VolunteerScheduleService,
+    private readonly hoursService: ScheduleHoursService,
+  ) {}
 
   @Get()
   @RequireAccess(Screen.SCHEDULE, AccessLevel.VIEW)
@@ -31,6 +35,20 @@ export class VolunteerScheduleController {
     return this.scheduleService.myProgram(req.user.id);
   }
 
+  @Get('hours')
+  @RequireAccess(Screen.SCHEDULE, AccessLevel.VIEW)
+  @ApiOperation({ summary: 'Funcionamento do abrigo', description: 'Acesso: Agenda (Visualizar). Os 7 dias `{ weekday (0 = domingo), isOpen, open, close }`; também vem em `hours` no GET do mês.' })
+  hours(@Req() req) {
+    return this.hoursService.week(req.user.organizationId);
+  }
+
+  @Put('hours')
+  @RequireAccess(Screen.SCHEDULE, AccessLevel.EDIT)
+  @ApiOperation({ summary: 'Editar o funcionamento do abrigo', description: 'Acesso: Agenda (Editar). Substitui os 7 dias. Vale na hora para o painel e a LP; horários já marcados fora do novo funcionamento continuam.' })
+  updateHours(@Body() dto: UpdateScheduleHoursDto, @Req() req) {
+    return this.hoursService.update(req.user.organizationId, dto.days, req.user.id);
+  }
+
   @Get('volunteers')
   @RequireAccess(Screen.SCHEDULE, AccessLevel.EDIT)
   @ApiOperation({ summary: 'Voluntários ativos para marcar por eles', description: 'Acesso: Agenda (Editar).' })
@@ -40,7 +58,7 @@ export class VolunteerScheduleController {
 
   @Post('shifts')
   @RequireAccess(Screen.SCHEDULE, AccessLevel.VIEW)
-  @ApiOperation({ summary: 'Marcar horário', description: 'Acesso: Agenda (Visualizar) para si; `userId` exige Agenda (Editar). seg–sex 08:00–16:00 e sáb/dom 13:00–16:00, de amanhã até 60 dias, sem cruzar horário da mesma pessoa.' })
+  @ApiOperation({ summary: 'Marcar horário', description: 'Acesso: Agenda (Visualizar) para si; `userId` exige Agenda (Editar). dentro do funcionamento do dia (`hours`), de amanhã até 60 dias, sem cruzar horário da mesma pessoa.' })
   book(@Body() dto: CreateShiftDto, @Req() req) {
     return this.scheduleService.book({ ...dto, organizationId: req.user.organizationId }, actorOf(req));
   }

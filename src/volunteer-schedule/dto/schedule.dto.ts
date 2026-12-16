@@ -1,5 +1,5 @@
-import { IsBoolean, IsEmail, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength } from 'class-validator';
-import { Transform } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsInt, Max, Min, ValidateNested, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsCalendarDate } from '../../common/validation/calendar-date';
 import { DATE_PATTERN, TIME_PATTERN } from '../schedule-time';
@@ -9,11 +9,11 @@ const DATE_MESSAGE = { message: 'Informe a data no formato AAAA-MM-DD.' };
 const TIME_MESSAGE = { message: 'Horário no formato HH:MM, em passos de 30 minutos.' };
 
 export class ShiftTimesDto {
-  @ApiProperty({ description: 'Início (HH:MM, passos de 30 min; seg–sex 08:00–16:00, sáb e dom 13:00–16:00)' })
+  @ApiProperty({ description: 'Início (HH:MM, passos de 30 min, dentro do funcionamento do dia: GET /schedule devolve `hours`)' })
   @Matches(TIME_PATTERN, TIME_MESSAGE)
   startTime: string;
 
-  @ApiProperty({ description: 'Fim (HH:MM, passos de 30 min; seg–sex 08:00–16:00, sáb e dom 13:00–16:00)' })
+  @ApiProperty({ description: 'Fim (HH:MM, passos de 30 min, dentro do funcionamento do dia)' })
   @Matches(TIME_PATTERN, TIME_MESSAGE)
   endTime: string;
 
@@ -140,4 +140,34 @@ export class UpdateScheduleInstitutionDto {
   @IsOptional()
   @IsBoolean({ message: 'Informe true ou false.' })
   isActive?: boolean;
+}
+
+export class ScheduleDayHoursDto {
+  @ApiProperty({ description: 'Dia da semana: 0 = domingo ... 6 = sábado' })
+  @IsInt({ message: 'Dia da semana inválido.' })
+  @Min(0, { message: 'Dia da semana inválido.' })
+  @Max(6, { message: 'Dia da semana inválido.' })
+  weekday: number;
+
+  @ApiProperty({ description: 'false = abrigo fechado nesse dia (ninguém marca)' })
+  @IsBoolean({ message: 'Informe se o abrigo abre nesse dia.' })
+  isOpen: boolean;
+
+  @ApiProperty({ example: '08:00', description: 'Abertura (HH:MM, passos de 30 min)' })
+  @Matches(TIME_PATTERN, TIME_MESSAGE)
+  open: string;
+
+  @ApiProperty({ example: '16:00', description: 'Fechamento (HH:MM, passos de 30 min, depois da abertura)' })
+  @Matches(TIME_PATTERN, TIME_MESSAGE)
+  close: string;
+}
+
+export class UpdateScheduleHoursDto {
+  @ApiProperty({ type: [ScheduleDayHoursDto], description: 'Os 7 dias da semana, um de cada' })
+  @IsArray({ message: 'Envie os 7 dias da semana.' })
+  @ArrayMinSize(7, { message: 'Envie os 7 dias da semana.' })
+  @ArrayMaxSize(7, { message: 'Envie os 7 dias da semana.' })
+  @ValidateNested({ each: true })
+  @Type(() => ScheduleDayHoursDto)
+  days: ScheduleDayHoursDto[];
 }

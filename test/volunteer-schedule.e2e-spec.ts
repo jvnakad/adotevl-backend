@@ -13,7 +13,7 @@ import { VolunteerShift } from '../src/volunteer-schedule/volunteer-shift.entity
 import { MailService } from '../src/mail/mail.service';
 import { ScheduleAccessService } from '../src/volunteer-schedule/schedule-access.service';
 import { AccessLevel, Screen } from '../src/access/access';
-import { addDays, isWeekend, todayInBrazil } from '../src/volunteer-schedule/schedule-time';
+import { addDays, DEFAULT_SCHEDULE_HOURS, isWeekend, todayInBrazil, weekdayOf } from '../src/volunteer-schedule/schedule-time';
 
 describe('Agenda de voluntariado (e2e)', () => {
   let app: INestApplication;
@@ -535,6 +535,47 @@ describe('Agenda de voluntariado (e2e)', () => {
       const mine = await request(server()).get('/public/schedule/mine').set('Authorization', `Bearer ${session}`);
       expect(mine.body.map((shift) => shift.id)).not.toContain(shiftId);
     });
+  });
+
+  it('funcionamento do abrigo editável: vale para o painel e a LP, e dia fechado não aceita marcação', async () => {
+    // Duas semanas depois de `day`: mesmo dia da semana, sem turnos nem tranca dos outros testes
+    const target = addDays(day, 14);
+    const weekday = weekdayOf(target);
+    const edited = DEFAULT_SCHEDULE_HOURS.map((item) => (item.weekday === weekday ? { ...item, open: '07:00', close: '19:00' } : item));
+
+    const forbidden = await request(server()).put('/schedule/hours').set('Authorization', `Bearer ${volunteerToken}`).send({ days: edited });
+    expect(forbidden.status).toBe(403);
+    const invalid = await request(server()).put('/schedule/hours').set('Authorization', `Bearer ${adminToken}`).send({ days: edited.slice(0, 6) });
+    expect(invalid.status).toBe(400);
+    const badTime = await request(server()).put('/schedule/hours').set('Authorization', `Bearer ${adminToken}`).send({ days: edited.map((item) => ({ ...item, open: '7h' })) });
+    expect(badTime.status).toBe(400);
+
+    const saved = await request(server()).put('/schedule/hours').set('Authorization', `Bearer ${adminToken}`).send({ days: edited });
+    expect(saved.status).toBe(200);
+    expect(saved.body[weekday]).toEqual({ weekday, isOpen: true, open: '07:00', close: '19:00' });
+
+    const read = await request(server()).get('/schedule/hours').set('Authorization', `Bearer ${volunteerToken}`);
+    expect(read.body[weekday]).toMatchObject({ open: '07:00', close: '19:00' });
+    const lp = await request(server()).get(`/public/schedule?organizationId=${orgId}&month=${target.slice(0, 7)}`);
+    expect(lp.body.hours[weekday]).toMatchObject({ open: '07:00', close: '19:00' });
+
+    const late = await request(server()).post('/schedule/shifts').set('Authorization', `Bearer ${volunteerToken}`).send({ date: target, startTime: '17:00', endTime: '19:00' });
+    expect(late.status).toBe(201);
+
+    const closed = DEFAULT_SCHEDULE_HOURS.map((item) => (item.weekday === weekday ? { ...item, isOpen: false } : item));
+    await request(server()).put('/schedule/hours').set('Authorization', `Bearer ${adminToken}`).send({ days: closed }).expect(200);
+    const refused = await request(server()).post('/schedule/shifts').set('Authorization', `Bearer ${adminToken}`).send({ date: target, startTime: '09:00', endTime: '10:00', userId: volunteerId });
+    expect(refused.status).toBe(400);
+    expect(refused.body.message).toBe('O abrigo não abre neste dia da semana. Escolha outro dia.');
+    // O horário já marcado continua
+    const still = await request(server()).get(`/schedule?month=${target.slice(0, 7)}`).set('Authorization', `Bearer ${adminToken}`);
+    expect(still.body.shifts.some((shift) => shift.date === target && shift.startTime === '17:00')).toBe(true);
+
+    // Outra organização segue no padrão
+    const other = await request(server()).get(`/public/schedule?organizationId=${otherOrgId}&month=${target.slice(0, 7)}`);
+    expect(other.body.hours).toEqual(DEFAULT_SCHEDULE_HOURS);
+
+    await request(server()).put('/schedule/hours').set('Authorization', `Bearer ${adminToken}`).send({ days: DEFAULT_SCHEDULE_HOURS }).expect(200);
   });
 
   it('a lista pública de faculdades tem limite próprio (60/min), maior que o dos pedidos de código', async () => {

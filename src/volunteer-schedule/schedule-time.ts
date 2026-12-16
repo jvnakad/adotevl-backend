@@ -1,8 +1,22 @@
 // Regras de horário da agenda de voluntariado (fuso de Brasília, sem horário de verão desde 2019).
 
-/** Funcionamento do abrigo: seg a sex 08:00–16:00; sáb e dom 13:00–16:00 */
+/** Funcionamento padrão do abrigo (enquanto a equipe não editar): seg a sex 08:00–16:00; sáb e dom 13:00–16:00 */
 export const SCHEDULE_WEEKDAY_HOURS = { open: '08:00', close: '16:00' } as const;
 export const SCHEDULE_WEEKEND_HOURS = { open: '13:00', close: '16:00' } as const;
+
+/** Um dia da semana do funcionamento (0 = domingo ... 6 = sábado) */
+export interface ScheduleDayHours {
+  weekday: number;
+  isOpen: boolean;
+  open: string;
+  close: string;
+}
+
+export const DEFAULT_SCHEDULE_HOURS: ScheduleDayHours[] = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
+  weekday,
+  isOpen: true,
+  ...(weekday === 0 || weekday === 6 ? SCHEDULE_WEEKEND_HOURS : SCHEDULE_WEEKDAY_HOURS),
+}));
 export const MAX_DAYS_AHEAD = 60;
 export const CANCEL_MIN_HOURS = 24;
 
@@ -28,14 +42,20 @@ export const startsAt = (date: string, time: string) => new Date(`${date}T${time
 export const canChangeShift = (shift: { date: string; startTime: string }, now = new Date()) =>
   (startsAt(shift.date, shift.startTime).getTime() - now.getTime()) / 3_600_000 >= CANCEL_MIN_HOURS;
 
-/** Sábado ou domingo ('YYYY-MM-DD', meio-dia UTC: sem risco de virar o dia) */
+/** Dia da semana de 'YYYY-MM-DD' (0 = domingo; meio-dia UTC: sem risco de virar o dia) */
+export const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
+
+/** Sábado ou domingo */
 export function isWeekend(date: string) {
-  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+  const weekday = weekdayOf(date);
   return weekday === 0 || weekday === 6;
 }
 
-/** Horário de funcionamento do dia */
-export const scheduleHoursFor = (date: string) => (isWeekend(date) ? SCHEDULE_WEEKEND_HOURS : SCHEDULE_WEEKDAY_HOURS);
+/** Funcionamento do dia na semana da organização (padrão se a semana não tiver o dia) */
+export const scheduleHoursFor = (date: string, week: ScheduleDayHours[] = DEFAULT_SCHEDULE_HOURS) => {
+  const weekday = weekdayOf(date);
+  return week.find((day) => day.weekday === weekday) ?? DEFAULT_SCHEDULE_HOURS[weekday];
+};
 
 /** Primeiro e último dia de 'YYYY-MM' */
 export function monthRange(month: string) {

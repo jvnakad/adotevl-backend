@@ -159,6 +159,7 @@ describe('AdoptionFormService', () => {
       it.each([
         ['adotado nesse meio-tempo', { id: 'pet-9', name: 'Mel', status: PetStatus.ADOTADO }],
         ['em processo com outra ficha', { id: 'pet-9', name: 'Mel', status: PetStatus.EM_PROCESSO }],
+        ['em tratamento', { id: 'pet-9', name: 'Mel', status: PetStatus.EM_TRATAMENTO }],
         ['de outra organização ou removido', null],
       ])('recusa pet %s', async (_case, pet) => {
         petRepo.findOne.mockResolvedValue(pet);
@@ -703,6 +704,14 @@ describe('AdoptionFormService', () => {
       await service.updateStatus('form-1', { status: AdoptionFormStatus.REPROVADO }, 'org-1', 'user-1');
 
       expect(txPetRepo.update).toHaveBeenCalledWith(expect.objectContaining({ id: 'pet-1', organizationId: expect.any(String) }), { status: PetStatus.DISPONIVEL, updatedBy: 'user-1' });
+    });
+
+    it('liberar a ficha só devolve a DISPONIVEL pet EM_PROCESSO (pet EM_TRATAMENTO fica como está)', async () => {
+      formWith(AdoptionFormStatus.APROVADO, 'pet-1');
+
+      await service.updateStatus('form-1', { status: AdoptionFormStatus.PENDENTE }, 'org-1', 'user-1');
+
+      expect(txPetRepo.update.mock.calls[0][0]).toEqual(expect.objectContaining({ id: 'pet-1', status: PetStatus.EM_PROCESSO }));
     });
 
     it('sem pet vinculado não mexe em pets', async () => {

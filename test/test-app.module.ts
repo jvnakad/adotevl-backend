@@ -48,6 +48,7 @@ import { TeamPermission } from '../src/team/team-permission.entity';
 import { AccessModule } from '../src/access/access.module';
 import { VolunteerShift } from '../src/volunteer-schedule/volunteer-shift.entity';
 import { ScheduleLock } from '../src/volunteer-schedule/schedule-lock.entity';
+import { ScheduleHours } from '../src/volunteer-schedule/schedule-hours.entity';
 import { ScheduleAccessCode } from '../src/volunteer-schedule/schedule-access-code.entity';
 import { PasswordResetCode } from '../src/auth/password-reset-code.entity';
 import { RefreshToken } from '../src/auth/refresh-token.entity';
@@ -232,7 +233,7 @@ class MockAutentiqueModule {}
       entities: [
         AppMaintenance, Organization, Profile, User, Pet, PetPhoto, MedicalRecord, MedicalReminder, Team, TeamPermission, Volunteer,
         Campaign, FinancialEntry, FinancialExpense, FinancialBudgetCategory, FinancialBudgetItem, FinancialBudgetMonth, Partner, BankAccount, OrganizationAddress, AdoptionForm, AdoptionFormPhoto,
-        AdoptionHistoryEvent, AdoptionContract, VolunteerApplication, VolunteerShift, ScheduleLock, ScheduleAccessCode, PasswordResetCode, RefreshToken, EmailChangeRequest, EmailChangeEvent, ScheduleInstitution, ProductType, Product, StockHistoryEvent,
+        AdoptionHistoryEvent, AdoptionContract, VolunteerApplication, VolunteerShift, ScheduleLock, ScheduleHours, ScheduleAccessCode, PasswordResetCode, RefreshToken, EmailChangeRequest, EmailChangeEvent, ScheduleInstitution, ProductType, Product, StockHistoryEvent,
         MarketingList, MarketingLabel, MarketingCard, MarketingCardMember, MarketingCardLabel, MarketingCardTask, MarketingCardAttachment, MarketingCardComment, MarketingHistoryEvent, Notification,
       ],
       synchronize: false,

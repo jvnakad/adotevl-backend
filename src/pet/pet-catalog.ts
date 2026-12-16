@@ -1,4 +1,6 @@
 // Catálogo de espécies e raças dos pets. O front busca em GET /pets/options; os DTOs validam contra ele.
+import { PetStatus } from './pet.entity';
+
 export const PET_BREEDS_BY_SPECIES: Record<string, string[]> = {
   Cachorro: ['Akita', 'Basset Hound', 'Beagle', 'Border Collie', 'Boxer', 'Bulldog Francês', 'Bulldog Inglês', 'Chihuahua', 'Chow Chow', 'Cocker Spaniel', 'Dachshund', 'Dálmata', 'Doberman', 'Fila Brasileiro', 'Golden Retriever', 'Husky Siberiano', 'Labrador', 'Lhasa Apso', 'Maltês', 'Outro', 'Pastor Alemão', 'Pastor Belga', 'Pequinês', 'Pinscher', 'Pitbull', 'Poodle', 'Pug', 'Rottweiler', 'São Bernardo', 'Schnauzer', 'Shih Tzu', 'Spitz Alemão', 'Vira-lata', 'Weimaraner', 'Yorkshire'],
   Cavalo: ['Andaluz', 'Appaloosa', 'Brasileiro de Hipismo', 'Campolina', 'Crioulo', 'Lusitano', 'Mangalarga Marchador', 'Mangalarga Paulista', 'Outro', 'Paint Horse', 'Pampa', 'Percheron', 'Pônei', 'Puro Sangue Árabe', 'Puro Sangue Inglês', 'Quarto de Milha', 'Shetland'],
@@ -14,3 +16,17 @@ export const PET_BREEDS_BY_SPECIES: Record<string, string[]> = {
 export const PET_SPECIES = Object.keys(PET_BREEDS_BY_SPECIES);
 
 export const isBreedOfSpecies = (species: string, breed: string) => PET_BREEDS_BY_SPECIES[species]?.includes(breed) ?? false;
+
+/**
+ * Status do pet com rótulo e cor do selo, em GET /pets/options: o painel monta select, filtro e selo
+ * por aqui, então status novo não precisa de mudança no front. `tone` segue as cores do Badge do painel.
+ * Record por PetStatus: valor novo no enum sem rótulo aqui não compila.
+ */
+const PET_STATUS_META: Record<PetStatus, { label: string; tone: 'success' | 'warning' | 'info' | 'error' | 'light' }> = {
+  [PetStatus.DISPONIVEL]: { label: 'Disponível', tone: 'success' },
+  [PetStatus.EM_PROCESSO]: { label: 'Em processo', tone: 'warning' },
+  [PetStatus.ADOTADO]: { label: 'Adotado', tone: 'info' },
+  [PetStatus.EM_TRATAMENTO]: { label: 'Em tratamento', tone: 'error' },
+};
+
+export const PET_STATUS_OPTIONS = Object.values(PetStatus).map((value) => ({ value, ...PET_STATUS_META[value] }));

@@ -209,7 +209,44 @@ describe('Fluxo de ciclo de vida do pet (e2e)', () => {
     expect(afterDelete.body.fotos).toHaveLength(8);
     expect(afterDelete.body.fotos.some(f => f.id === photoId)).toBe(false);
 
-    // 7. Foto já removida retorna 404
+    // 7. Enquadramento: fotos antigas no centro; upload com "focus"; PATCH numa foto salva
+    expect(afterDelete.body.fotos.every((f) => f.focusX === 50 && f.focusY === 50)).toBe(true);
+
+    const withFocus = await request(app.getHttpServer())
+      .post(`/pets/${petId}/photos`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .field('focus', JSON.stringify([{ x: 40, y: 20 }]))
+      .attach('photos', image, { filename: 'foco.jpg', contentType: 'image/jpeg' });
+    expect(withFocus.status).toBe(201);
+    expect(withFocus.body.fotos).toHaveLength(9);
+    expect(withFocus.body.fotos.filter((f) => f.focusX === 40 && f.focusY === 20)).toHaveLength(1);
+
+    const badFocus = await request(app.getHttpServer())
+      .post(`/pets/${petId}/photos`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .field('focus', JSON.stringify([{ x: 40, y: 120 }]))
+      .attach('photos', image, { filename: 'foco.jpg', contentType: 'image/jpeg' });
+    expect(badFocus.status).toBe(400);
+
+    const focusPhotoId = afterDelete.body.fotos[0].id;
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/pets/${petId}/photos/${focusPhotoId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ focusX: 10, focusY: 90 });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body).toEqual(expect.objectContaining({ id: focusPhotoId, focusX: 10, focusY: 90 }));
+
+    const patchInvalid = await request(app.getHttpServer())
+      .patch(`/pets/${petId}/photos/${focusPhotoId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ focusX: 10.5, focusY: 90 });
+    expect(patchInvalid.status).toBe(400);
+
+    const publicList = await request(app.getHttpServer()).get(`/pets?organizationId=${orgId}&limit=50`);
+    const publicPet = publicList.body.data.find((p) => p.id === petId);
+    expect(publicPet.fotos).toContainEqual({ url: expect.any(String), focusX: 10, focusY: 90 });
+
+    // 8. Foto já removida retorna 404
     const deleteAgain = await request(app.getHttpServer())
       .delete(`/pets/${petId}/photos/${photoId}`)
       .set('Authorization', `Bearer ${adminToken}`);

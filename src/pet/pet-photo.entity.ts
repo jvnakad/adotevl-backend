@@ -19,6 +19,14 @@ export class PetPhoto {
   @Column({ name: 'pet_id' })
   petId: string;
 
+  /** Ponto de foco em % (0 = esquerda, 100 = direita). Fotos antigas: 50 (centro). */
+  @Column({ name: 'focus_x', type: 'smallint', default: 50 })
+  focusX: number;
+
+  /** Ponto de foco em % (0 = topo, 100 = base). Fotos antigas: 50 (centro). */
+  @Column({ name: 'focus_y', type: 'smallint', default: 50 })
+  focusY: number;
+
   @Column({ name: 'created_by', nullable: true })
   createdBy: string;
 

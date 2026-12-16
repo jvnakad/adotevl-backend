@@ -41,6 +41,7 @@ import { AdoptionHistoryEvent } from './adoption-history/adoption-history.entity
 import { AdoptionContractModule } from './adoption-contract/adoption-contract.module';
 import { VolunteerShift } from './volunteer-schedule/volunteer-shift.entity';
 import { ScheduleLock } from './volunteer-schedule/schedule-lock.entity';
+import { ScheduleHours } from './volunteer-schedule/schedule-hours.entity';
 import { ScheduleAccessCode } from './volunteer-schedule/schedule-access-code.entity';
 import { PasswordResetCode } from './auth/password-reset-code.entity';
 import { RefreshToken } from './auth/refresh-token.entity';
@@ -86,7 +87,7 @@ import { FinancialBudgetMonth } from './financial/budget/budget-month.entity';
       useFactory: () => ({
       type: 'postgres',
       url: process.env.DATABASE_URL,
-      entities: [AppMaintenance, Organization, Profile, User, Pet, PetPhoto, MedicalRecord, MedicalReminder, Team, TeamPermission, Volunteer, Campaign, FinancialEntry, FinancialExpense, FinancialBudgetCategory, FinancialBudgetItem, FinancialBudgetMonth, Partner, BankAccount, OrganizationAddress, AdoptionForm, AdoptionFormPhoto, AdoptionHistoryEvent, AdoptionContract, VolunteerApplication, VolunteerShift, ScheduleLock, ScheduleAccessCode, PasswordResetCode, RefreshToken, EmailChangeRequest, EmailChangeEvent, ScheduleInstitution, ProductType, Product, StockHistoryEvent, MarketingList, MarketingLabel, MarketingCard, MarketingCardMember, MarketingCardLabel, MarketingCardTask, MarketingCardAttachment, MarketingCardComment, MarketingHistoryEvent, Notification],
+      entities: [AppMaintenance, Organization, Profile, User, Pet, PetPhoto, MedicalRecord, MedicalReminder, Team, TeamPermission, Volunteer, Campaign, FinancialEntry, FinancialExpense, FinancialBudgetCategory, FinancialBudgetItem, FinancialBudgetMonth, Partner, BankAccount, OrganizationAddress, AdoptionForm, AdoptionFormPhoto, AdoptionHistoryEvent, AdoptionContract, VolunteerApplication, VolunteerShift, ScheduleLock, ScheduleHours, ScheduleAccessCode, PasswordResetCode, RefreshToken, EmailChangeRequest, EmailChangeEvent, ScheduleInstitution, ProductType, Product, StockHistoryEvent, MarketingList, MarketingLabel, MarketingCard, MarketingCardMember, MarketingCardLabel, MarketingCardTask, MarketingCardAttachment, MarketingCardComment, MarketingHistoryEvent, Notification],
       // O sync roda dentro do bootDataSource (passos A a D do endurecimento do banco, RN-38 a RN-40)
       synchronize: false,
       ssl: process.env.DATABASE_URL?.includes('sslmode=disable') ? false : { rejectUnauthorized: false },

@@ -4,6 +4,7 @@ import { createMockRepository, MockRepository } from '../testing/mock-repository
 import { ScheduleInstitution } from './schedule-institution.entity';
 import { VolunteerShift } from './volunteer-shift.entity';
 import { User } from '../user/user.entity';
+import { DEFAULT_SCHEDULE_HOURS, ScheduleDayHours, scheduleHoursFor } from './schedule-time';
 
 // Agora: 14/10/2026 12:00 em Brasília
 const NOW = new Date('2026-10-14T12:00:00-03:00');
@@ -17,6 +18,8 @@ describe('VolunteerScheduleService', () => {
   let mail: Record<string, jest.Mock>;
   let realtime: { publish: jest.Mock };
   let notifier: { shiftCancelled: jest.Mock; shiftRescheduled: jest.Mock };
+  let week: ScheduleDayHours[];
+  let hours: { week: jest.Mock; forDate: jest.Mock };
   let service: VolunteerScheduleService;
 
   const volunteer = { id: 'u1', fullName: 'Isa Kaori', email: 'isa@teste.com', organizationId: 'org-1', isApproved: true, isActive: true };
@@ -50,8 +53,10 @@ describe('VolunteerScheduleService', () => {
     };
     realtime = { publish: jest.fn() };
     notifier = { shiftCancelled: jest.fn(), shiftRescheduled: jest.fn() };
+    week = DEFAULT_SCHEDULE_HOURS.map((day) => ({ ...day }));
+    hours = { week: jest.fn(async () => week), forDate: jest.fn(async (_organizationId: string, date: string) => scheduleHoursFor(date, week)) };
     const queryUser = jest.fn(async () => [{ name: 'Isa Kaori' }]);
-    service = new VolunteerScheduleService(shiftRepo as any, lockRepo as any, userRepo as any, mail as any, { ...dataSource, query: queryUser } as any, realtime as any, notifier as any);
+    service = new VolunteerScheduleService(shiftRepo as any, lockRepo as any, userRepo as any, mail as any, { ...dataSource, query: queryUser } as any, realtime as any, notifier as any, hours as any);
   });
 
   describe('marcar', () => {
@@ -125,6 +130,21 @@ describe('VolunteerScheduleService', () => {
       await expect(service.book({ ...saturday, startTime: '12:30', endTime: '14:00' }, self, NOW)).rejects.toThrow(new BadRequestException('Neste dia, escolha um horário entre 13:00 e 16:00.'));
       await expect(service.book({ ...booking, date: '2026-10-25', startTime: '13:00', endTime: '16:30' }, self, NOW)).rejects.toThrow(new BadRequestException('Neste dia, escolha um horário entre 13:00 e 16:00.'));
       await expect(service.book({ ...saturday, startTime: '13:00', endTime: '16:00' }, self, NOW)).resolves.toBeDefined();
+    });
+
+    it('segue o funcionamento editado pela equipe para o dia da semana', async () => {
+      // Terça (2026-10-20) passa a abrir 10:00–18:00
+      week[2] = { weekday: 2, isOpen: true, open: '10:00', close: '18:00' };
+      await expect(service.book({ ...booking, startTime: '09:00', endTime: '11:00' }, self, NOW)).rejects.toThrow(new BadRequestException('Neste dia, escolha um horário entre 10:00 e 18:00.'));
+      await expect(service.book({ ...booking, startTime: '15:00', endTime: '18:00' }, self, NOW)).resolves.toBeDefined();
+      expect(hours.forDate).toHaveBeenCalledWith('org-1', '2026-10-20');
+    });
+
+    it('dia da semana fechado: ninguém marca, nem quem gerencia', async () => {
+      week[2] = { ...week[2], isOpen: false };
+      const closed = new BadRequestException('O abrigo não abre neste dia da semana. Escolha outro dia.');
+      await expect(service.book(booking, self, NOW)).rejects.toThrow(closed);
+      await expect(service.book({ ...booking, userId: 'u1' }, admin, NOW)).rejects.toThrow(closed);
     });
 
     it('só a partir de amanhã e até 60 dias à frente', async () => {

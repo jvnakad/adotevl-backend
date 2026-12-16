@@ -10,13 +10,13 @@ import { User } from '../user/user.entity';
 import { MailService } from '../mail/mail.service';
 import { ScheduleRealtimeService } from './schedule-realtime.service';
 import { ScheduleNotifier } from './schedule-notifier.service';
+import { ScheduleHoursService } from './schedule-hours.service';
 import {
   addDays,
   canChangeShift,
   MAX_DAYS_AHEAD,
   monthRange,
   MONTH_PATTERN,
-  scheduleHoursFor,
   startsAt,
   todayInBrazil,
 } from './schedule-time';
@@ -75,23 +75,26 @@ export class VolunteerScheduleService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly realtime: ScheduleRealtimeService,
     private readonly notifier: ScheduleNotifier,
+    private readonly hours: ScheduleHoursService,
   ) {}
 
-  /** Mês da agenda. Nomes só para a equipe Admin; o próprio voluntário se vê como "Você". */
+  /** Mês da agenda. Nomes só para a equipe Admin; o próprio voluntário se vê como "Você". `hours` = funcionamento da semana. */
   async month(organizationId: string, month: string, viewer: ScheduleViewer) {
     if (!MONTH_PATTERN.test(month ?? '')) throw new BadRequestException('Informe o mês no formato AAAA-MM.');
     const { from, to } = monthRange(month);
-    const [shifts, locks] = await Promise.all([
+    const [shifts, locks, hours] = await Promise.all([
       this.shiftRepository.find({
         where: { organizationId, date: Between(from, to), cancelledAt: IsNull() },
         relations: { user: true },
         order: { date: 'ASC', startTime: 'ASC' },
       }),
       this.lockRepository.find({ where: { organizationId, date: Between(from, to) }, order: { date: 'ASC' } }),
+      this.hours.week(organizationId),
     ]);
 
     return {
       month,
+      hours,
       locks: locks.map(({ id, date, message }) => ({ id, date, message })),
       shifts: shifts.map((shift) => {
         const mine = !!viewer.userId && shift.userId === viewer.userId;
@@ -330,7 +333,8 @@ export class VolunteerScheduleService {
   }
 
   private async validateSlot(slot: { organizationId: string; date: string; startTime: string; endTime: string }, userId: string, now: Date, ignoreId?: string) {
-    const { open, close } = scheduleHoursFor(slot.date);
+    const { isOpen, open, close } = await this.hours.forDate(slot.organizationId, slot.date);
+    if (!isOpen) throw new BadRequestException('O abrigo não abre neste dia da semana. Escolha outro dia.');
     if (slot.startTime < open || slot.endTime > close || slot.startTime > close) {
       throw new BadRequestException(`Neste dia, escolha um horário entre ${open} e ${close}.`);
     }

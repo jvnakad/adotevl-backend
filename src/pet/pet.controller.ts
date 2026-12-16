@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Post, Get, Put, Delete, Param, Body, Query, Request, UseGuards, UseInterceptors, UploadedFiles, ParseUUIDPipe } from '@nestjs/common';
+import { BadRequestException, Controller, Post, Get, Put, Patch, Delete, Param, Body, Query, Request, UseGuards, UseInterceptors, UploadedFiles, ParseUUIDPipe } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes, ApiBody } from '@nestjs/swagger';
 import { PaginationDto } from '../common/pagination.dto';
@@ -11,6 +11,7 @@ import { AccessService } from '../access/access.service';
 import { PetService, MAX_PET_PHOTOS, MAX_PHOTO_SIZE } from './pet.service';
 import { CreatePetDto } from './dto/create-pet.dto';
 import { UpdatePetDto } from './dto/update-pet.dto';
+import { UpdatePetPhotoDto } from './dto/update-pet-photo.dto';
 import { PET_BREEDS_BY_SPECIES, PET_SPECIES, PET_STATUS_OPTIONS } from './pet-catalog';
 import { PetLocation } from './pet.entity';
 
@@ -34,7 +35,7 @@ export class PetController {
   @Get()
   @ApiBearerAuth()
   @UseGuards(OptionalJwtAuthGuard)
-  @ApiOperation({ summary: 'Listar pets', description: 'Rota pública. Sem login, filtra pelo organizationId da URL e retorna apenas os dados exibidos no site (id, name, sex, age, size, castration, about e url das fotos). Com login e acesso a Pets (Visualizar), usa a organização do usuário e retorna o pet completo. Filtros: organizationId, species, sex, size, castration (true/false), status (DISPONIVEL, EM_PROCESSO, ADOTADO, EM_TRATAMENTO), location (ABRIGO, LAR_TEMPORARIO, HOTEL; só com login, ignorado na versão pública), search (nome ou raça)' })
+  @ApiOperation({ summary: 'Listar pets', description: 'Rota pública. Sem login, filtra pelo organizationId da URL e retorna apenas os dados exibidos no site (id, name, sex, age, size, castration, about e fotos com url, focusX e focusY). Com login e acesso a Pets (Visualizar), usa a organização do usuário e retorna o pet completo. Filtros: organizationId, species, sex, size, castration (true/false), status (DISPONIVEL, EM_PROCESSO, ADOTADO, EM_TRATAMENTO), location (ABRIGO, LAR_TEMPORARIO, HOTEL; só com login, ignorado na versão pública), search (nome ou raça)' })
   async findAll(
     @Query() pagination: PaginationDto,
     @Request() req,
@@ -101,12 +102,24 @@ export class PetController {
   @ApiBody({
     schema: {
       type: 'object',
-      properties: { photos: { type: 'array', items: { type: 'string', format: 'binary' } } },
+      properties: {
+        photos: { type: 'array', items: { type: 'string', format: 'binary' } },
+        focus: { type: 'string', example: '[{"x":50,"y":50},{"x":40,"y":20}]', description: 'Opcional. JSON com o enquadramento de cada foto, na ordem de "photos" (inteiros de 0 a 100). Sem ele, todas ficam no centro (50/50).' },
+      },
     },
   })
-  @ApiOperation({ summary: 'Adicionar fotos ao pet', description: 'Acesso: Pets (Editar). Campo multipart "photos" (JPEG, PNG ou WEBP, até 5MB cada). Máximo de 10 fotos por pet. Retorna o pet com a lista "fotos" atualizada.' })
-  addPhotos(@Param('id', ParseUUIDPipe) id: string, @UploadedFiles() files: Express.Multer.File[], @Request() req) {
-    return this.petService.addPhotos(id, files, req.user.organizationId, req.user.id);
+  @ApiOperation({ summary: 'Adicionar fotos ao pet', description: 'Acesso: Pets (Editar). Campo multipart "photos" (JPEG, PNG ou WEBP, até 5MB cada). Máximo de 10 fotos por pet. Campo opcional "focus" com o enquadramento de cada foto (400 se o JSON for inválido, a quantidade não bater com a de arquivos ou algum valor sair de 0 a 100). Retorna o pet com a lista "fotos" atualizada (cada foto com focusX e focusY).' })
+  addPhotos(@Param('id', ParseUUIDPipe) id: string, @UploadedFiles() files: Express.Multer.File[], @Body('focus') focus: unknown, @Request() req) {
+    return this.petService.addPhotos(id, files, req.user.organizationId, req.user.id, focus);
+  }
+
+  @Patch(':id/photos/:photoId')
+  @RequireAccess(Screen.PETS, AccessLevel.EDIT)
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, AccessGuard)
+  @ApiOperation({ summary: 'Enquadramento da foto', description: 'Acesso: Pets (Editar). Ponto de foco em % (inteiros de 0 a 100): o site e o painel cortam a foto mantendo esse ponto à vista. Retorna { id, url, focusX, focusY }.' })
+  updatePhoto(@Param('id', ParseUUIDPipe) id: string, @Param('photoId', ParseUUIDPipe) photoId: string, @Body() dto: UpdatePetPhotoDto, @Request() req) {
+    return this.petService.updatePhotoFocus(id, photoId, dto, req.user.organizationId, req.user.id);
   }
 
   @Delete(':id/photos/:photoId')

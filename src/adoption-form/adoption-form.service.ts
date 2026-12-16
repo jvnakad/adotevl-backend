@@ -299,7 +299,8 @@ export class AdoptionFormService implements OnModuleInit {
       if (form.petId && CONTRACT_STATUSES.includes(from)) {
         await pets.update({ id: form.petId, organizationId: form.organizationId }, { status: PetStatus.EM_PROCESSO, adoptionDate: null, updatedBy: reviewedBy });
       } else if (form.petId && PET_RESERVED_STATUSES.includes(from) && PET_RELEASE_TARGETS.includes(to) && !(await this.petHeldByOtherForm(manager.getRepository(AdoptionForm), form))) {
-        await pets.update({ id: form.petId, organizationId: form.organizationId }, { status: PetStatus.DISPONIVEL, updatedBy: reviewedBy });
+        // Condicional: só libera o pet reservado; EM_TRATAMENTO (ou outro status posto à mão) fica como está
+        await pets.update({ id: form.petId, organizationId: form.organizationId, status: PetStatus.EM_PROCESSO }, { status: PetStatus.DISPONIVEL, updatedBy: reviewedBy });
       } else if (petId && to === AdoptionFormStatus.APROVADO) {
         // Condicional: pet já EM_PROCESSO por outra ficha segue assim, sem bloquear
         await pets.update({ id: petId, organizationId: form.organizationId, status: PetStatus.DISPONIVEL }, { status: PetStatus.EM_PROCESSO, updatedBy: reviewedBy });

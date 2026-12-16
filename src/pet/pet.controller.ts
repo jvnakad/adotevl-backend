@@ -11,7 +11,7 @@ import { AccessService } from '../access/access.service';
 import { PetService, MAX_PET_PHOTOS, MAX_PHOTO_SIZE } from './pet.service';
 import { CreatePetDto } from './dto/create-pet.dto';
 import { UpdatePetDto } from './dto/update-pet.dto';
-import { PET_BREEDS_BY_SPECIES, PET_SPECIES } from './pet-catalog';
+import { PET_BREEDS_BY_SPECIES, PET_SPECIES, PET_STATUS_OPTIONS } from './pet-catalog';
 import { PetLocation } from './pet.entity';
 
 @ApiTags('Pets')
@@ -34,7 +34,7 @@ export class PetController {
   @Get()
   @ApiBearerAuth()
   @UseGuards(OptionalJwtAuthGuard)
-  @ApiOperation({ summary: 'Listar pets', description: 'Rota pública. Sem login, filtra pelo organizationId da URL e retorna apenas os dados exibidos no site (id, name, sex, age, size, castration, about e url das fotos). Com login e acesso a Pets (Visualizar), usa a organização do usuário e retorna o pet completo. Filtros: organizationId, species, sex, size, castration (true/false), status (DISPONIVEL, EM_PROCESSO, ADOTADO), location (ABRIGO, LAR_TEMPORARIO, HOTEL; só com login, ignorado na versão pública), search (nome ou raça)' })
+  @ApiOperation({ summary: 'Listar pets', description: 'Rota pública. Sem login, filtra pelo organizationId da URL e retorna apenas os dados exibidos no site (id, name, sex, age, size, castration, about e url das fotos). Com login e acesso a Pets (Visualizar), usa a organização do usuário e retorna o pet completo. Filtros: organizationId, species, sex, size, castration (true/false), status (DISPONIVEL, EM_PROCESSO, ADOTADO, EM_TRATAMENTO), location (ABRIGO, LAR_TEMPORARIO, HOTEL; só com login, ignorado na versão pública), search (nome ou raça)' })
   async findAll(
     @Query() pagination: PaginationDto,
     @Request() req,
@@ -60,9 +60,9 @@ export class PetController {
 
   // Antes de :id para "options" não cair no ParseUUID/busca por id
   @Get('options')
-  @ApiOperation({ summary: 'Catálogo de espécies e raças', description: 'Rota pública. Listas usadas nos selects do front e na validação do cadastro.' })
+  @ApiOperation({ summary: 'Catálogo de espécies, raças e status', description: 'Rota pública. Listas usadas nos selects do front e na validação do cadastro. statuses: [{ value, label, tone }] na ordem do enum; tone é a cor do selo (success, warning, info, error, light).' })
   options() {
-    return { species: PET_SPECIES, breedsBySpecies: PET_BREEDS_BY_SPECIES };
+    return { species: PET_SPECIES, breedsBySpecies: PET_BREEDS_BY_SPECIES, statuses: PET_STATUS_OPTIONS };
   }
 
   @Get(':id')

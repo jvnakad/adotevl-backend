@@ -109,7 +109,7 @@ export class CreatePetDto {
   @IsOptional()
   about?: string;
 
-  @IsEnum(PetStatus, { message: 'Status inválido. Use: DISPONIVEL, EM_PROCESSO ou ADOTADO.' })
+  @IsEnum(PetStatus, { message: 'Status inválido. Use: DISPONIVEL, EM_PROCESSO, ADOTADO ou EM_TRATAMENTO.' })
   @IsOptional()
   status?: PetStatus;
 

@@ -78,7 +78,8 @@ describe('BudgetService', () => {
       const [sql, params] = query.mock.calls[2];
       expect(sql).toMatch(/recurring = true AND is_active = true/);
       expect(sql).toMatch(/ON CONFLICT DO NOTHING/);
-      expect(params).toEqual(['org-1', '2026-10', '2026-12', 'u1']);
+      expect(sql).toMatch(/due_date \+ make_interval\(months => \$5::int\)/);
+      expect(params).toEqual(['org-1', '2026-10', '2026-12', 'u1', 2]);
     });
   });
 
@@ -103,9 +104,19 @@ describe('BudgetService', () => {
 
       const result = await service.createItem({ month: '2026-12', description: '  Copel   luz ', amount: 299.4, recurring: true } as any, 'org-1', 'u1');
 
-      expect(items.save).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'org-1', description: 'Copel luz', amount: '299.40', recurring: true, categoryId: null }));
+      expect(items.save).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'org-1', description: 'Copel luz', amount: '299.40', recurring: true, categoryId: null, dueDate: null }));
       expect(query.mock.calls[0][0]).toMatch(/INSERT INTO financial_budget_months/);
       expect(result).toMatchObject({ id: 'i1', amount: 299.4, category: null });
+    });
+
+    it('vencimento: grava, troca e tira (null)', async () => {
+      items.findOne.mockResolvedValue({ id: 'i1', isPaid: false, categoryId: null, dueDate: '2026-12-10' });
+
+      await service.updateItem('i1', { dueDate: '2026-12-15' }, 'org-1', 'u1');
+      expect(items.update).toHaveBeenLastCalledWith({ id: 'i1', organizationId: 'org-1' }, expect.objectContaining({ dueDate: '2026-12-15' }));
+
+      await service.updateItem('i1', { dueDate: null }, 'org-1', 'u1');
+      expect(items.update).toHaveBeenLastCalledWith({ id: 'i1', organizationId: 'org-1' }, expect.objectContaining({ dueDate: null }));
     });
 
     it('marcar pago grava quem e quando; desmarcar limpa', async () => {
@@ -196,5 +207,9 @@ describe('DTOs da planilha', () => {
     expect((await errorsOf(CreateBudgetItemDto, { ...base, amount: 1.234 })).amount).toEqual(['O valor deve ser um número com no máximo 2 casas decimais.']);
     expect((await errorsOf(CreateBudgetItemDto, { ...base, amount: 1_000_000.01 })).amount).toHaveLength(1);
     expect((await errorsOf(CreateBudgetItemDto, { ...base, description: '   ' })).description).toEqual(['Informe a descrição.']);
+    expect(await errorsOf(CreateBudgetItemDto, { ...base, dueDate: '2026-12-10' })).toEqual({});
+    expect(await errorsOf(CreateBudgetItemDto, { ...base, dueDate: null })).toEqual({});
+    expect((await errorsOf(CreateBudgetItemDto, { ...base, dueDate: '2026-02-30' })).dueDate).toEqual(['Informe uma data de vencimento válida.']);
+    expect((await errorsOf(CreateBudgetItemDto, { ...base, dueDate: '10/12/2026' })).dueDate).toEqual(['Informe uma data de vencimento válida.']);
   });
 });

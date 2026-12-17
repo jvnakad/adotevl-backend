@@ -13,6 +13,13 @@ const CATEGORY_UNAVAILABLE = 'Essa categoria não está mais disponível, escolh
 const CATEGORY_DUPLICATE = 'Já existe uma categoria com esse nome.';
 const CATEGORY_UNIQUE_INDEX = 'UQ_financial_budget_categories_org_name_active';
 
+/** Meses de 'AAAA-MM' até 'AAAA-MM' (para levar o vencimento da conta fixa ao mês novo). */
+const monthsBetween = (from: string, to: string) => {
+  const [fy, fm] = from.split('-').map(Number);
+  const [ty, tm] = to.split('-').map(Number);
+  return (ty - fy) * 12 + (tm - fm);
+};
+
 type ItemRow = FinancialBudgetItem & { categoryName: string | null; categoryIsActive: boolean | null };
 
 /** Nome duplicado gravado em paralelo (índice único) vira o mesmo 409 da checagem prévia. */
@@ -64,13 +71,14 @@ export class BudgetService {
       if (!source) return;
       await manager.query(
         // created_at em sequência (1 µs entre cada) para o mês novo manter a ordem das linhas do mês de origem
-        `INSERT INTO financial_budget_items (organization_id, month, description, category_id, amount, recurring, recurring_source_id, created_by, updated_by, created_at)
-         SELECT organization_id, $3, description, category_id, amount, true, id, $4, $4,
+        // Vencimento anda os mesmos meses (dia 31 em mês mais curto vira o último dia, regra do Postgres)
+        `INSERT INTO financial_budget_items (organization_id, month, description, category_id, amount, due_date, recurring, recurring_source_id, created_by, updated_by, created_at)
+         SELECT organization_id, $3, description, category_id, amount, (due_date + make_interval(months => $5::int))::date, true, id, $4, $4,
                 now() + (row_number() OVER (ORDER BY created_at, id)) * interval '1 microsecond'
            FROM financial_budget_items
           WHERE organization_id = $1 AND month = $2 AND recurring = true AND is_active = true
          ON CONFLICT DO NOTHING`,
-        [organizationId, source.month, month, userId],
+        [organizationId, source.month, month, userId, monthsBetween(source.month, month)],
       );
     });
   }
@@ -89,6 +97,7 @@ export class BudgetService {
         description: normalizeDisplayName(dto.description),
         categoryId,
         amount: dto.amount.toFixed(2),
+        dueDate: dto.dueDate ?? null,
         recurring: dto.recurring ?? false,
         createdBy: userId,
         updatedBy: userId,
@@ -104,6 +113,7 @@ export class BudgetService {
     if (dto.description !== undefined) changes.description = normalizeDisplayName(dto.description);
     if (dto.amount !== undefined) changes.amount = dto.amount.toFixed(2);
     if (dto.recurring !== undefined) changes.recurring = dto.recurring;
+    if (dto.dueDate !== undefined) changes.dueDate = dto.dueDate;
     if (dto.categoryId !== undefined) {
       // Manter a categoria que já está no item vale mesmo se ela foi desativada depois
       changes.categoryId = dto.categoryId === null || dto.categoryId === item.categoryId ? dto.categoryId : (await this.activeCategory(dto.categoryId, organizationId)).id;
@@ -206,6 +216,7 @@ export class BudgetService {
       month: row.month,
       description: row.description,
       amount: fromCents(toCents(row.amount)),
+      dueDate: row.dueDate ?? null,
       category: row.categoryId ? { id: row.categoryId, name: row.categoryName, isActive: row.categoryIsActive !== false } : null,
       isPaid: row.isPaid,
       paidAt: row.paidAt,

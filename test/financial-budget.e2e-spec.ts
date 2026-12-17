@@ -102,12 +102,14 @@ describe('Planilha de gastos previstos do Financeiro (e2e)', () => {
     expect(empty.body).toMatchObject({ month: '2026-11', items: [], totals: { planned: 0, paid: 0, pending: 0 } });
 
     const add = (body: Record<string, unknown>) => api().post('/financial/budget/items').set(as('a')).send({ month: '2026-11', ...body });
-    const copel = await add({ description: 'Copel', amount: 299.44, categoryId: cat['Funcionamento do abrigo'], recurring: true });
+    const copel = await add({ description: 'Copel', amount: 299.44, categoryId: cat['Funcionamento do abrigo'], recurring: true, dueDate: '2026-11-30' });
     expect(copel.status).toBe(201);
-    expect(copel.body).toMatchObject({ description: 'Copel', amount: 299.44, recurring: true, isPaid: false, category: { name: 'Funcionamento do abrigo', isActive: true } });
+    expect(copel.body).toMatchObject({ description: 'Copel', amount: 299.44, dueDate: '2026-11-30', recurring: true, isPaid: false, category: { name: 'Funcionamento do abrigo', isActive: true } });
     await add({ description: 'Hotel', amount: 1250, categoryId: cat.Hotel });
     const racao = await add({ description: 'Ração e Sache', amount: 1824.99, categoryId: cat['Alimentação'], recurring: true });
+    expect(racao.body.dueDate).toBeNull();
     expect((await add({ description: 'Zero', amount: 0 })).status).toBe(400);
+    expect((await add({ description: 'Data ruim', amount: 1, dueDate: '2026-02-30' })).status).toBe(400);
 
     // Pago só marca
     const paid = await api().patch(`/financial/budget/items/${copel.body.id}`).set(as('a')).send({ isPaid: true });
@@ -122,9 +124,10 @@ describe('Planilha de gastos previstos do Financeiro (e2e)', () => {
 
     // Mês seguinte: só as contas fixas, não pagas, mesmo valor; abrir de novo não duplica
     const december = await api().get('/financial/budget?month=2026-12').set(as('a'));
-    expect(december.body.items.map((i) => [i.description, i.amount, i.isPaid, i.recurring])).toEqual([
-      ['Copel', 299.44, false, true],
-      ['Ração e Sache', 1824.99, false, true],
+    // Vencimento anda um mês junto
+    expect(december.body.items.map((i) => [i.description, i.amount, i.isPaid, i.recurring, i.dueDate])).toEqual([
+      ['Copel', 299.44, false, true, '2026-12-30'],
+      ['Ração e Sache', 1824.99, false, true, null],
     ]);
     expect((await api().get('/financial/budget?month=2026-12').set(as('a'))).body.items).toHaveLength(2);
 
@@ -133,7 +136,9 @@ describe('Planilha de gastos previstos do Financeiro (e2e)', () => {
     expect((await api().patch(`/financial/budget/items/${copelDec.id}`).set(as('a')).send({ amount: 310 })).body.amount).toBe(310);
     expect((await api().delete(`/financial/budget/items/${racaoDec.id}`).set(as('a'))).status).toBe(200);
     const january = await api().get('/financial/budget?month=2027-01').set(as('a'));
-    expect(january.body.items.map((i) => [i.description, i.amount])).toEqual([['Copel', 310]]);
+    expect(january.body.items.map((i) => [i.description, i.amount, i.dueDate])).toEqual([['Copel', 310, '2027-01-30']]);
+    // Tirar o vencimento
+    expect((await api().patch(`/financial/budget/items/${january.body.items[0].id}`).set(as('a')).send({ dueDate: null })).body.dueDate).toBeNull();
     // Novembro não mudou
     expect((await api().get('/financial/budget?month=2026-11').set(as('a'))).body.items.find((i) => i.id === racao.body.id).amount).toBe(1824.99);
 

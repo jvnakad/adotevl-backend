@@ -1,6 +1,7 @@
 import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn, Index, Check } from 'typeorm';
 import { Organization } from '../../organization/organization.entity';
 import { FinancialBudgetCategory } from './budget-category.entity';
+import { dateColumnTransformer } from '../../volunteer-schedule/schedule-time';
 
 /**
  * Gasto previsto do mês (uma linha da planilha). Marcar como pago só marca: não gera saída em Lançamentos.
@@ -40,6 +41,10 @@ export class FinancialBudgetItem {
 
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   amount: string;
+
+  /** Vencimento ('YYYY-MM-DD'), opcional */
+  @Column({ name: 'due_date', type: 'date', nullable: true, transformer: dateColumnTransformer })
+  dueDate: string | null;
 
   @Column({ name: 'is_paid', default: false })
   isPaid: boolean;

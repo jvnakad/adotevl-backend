@@ -1,12 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsNumber, IsOptional, IsPositive, IsUUID, Matches, Max } from 'class-validator';
 import { IsMarketingName } from '../../../marketing/dto/marketing-text';
+import { IsIsoDate } from '../../../stock/stock-date';
 import { BUDGET_AMOUNT_MAX, BUDGET_MONTH_MESSAGE, BUDGET_MONTH_PATTERN } from '../budget-month';
 
 const AMOUNT_OPTIONS = { maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false };
 const AMOUNT_MESSAGE = 'O valor deve ser um número com no máximo 2 casas decimais.';
 const AMOUNT_MAX_MESSAGE = `O valor deve ser de no máximo ${BUDGET_AMOUNT_MAX.toLocaleString('pt-BR')}.`;
 const POSITIVE_MESSAGE = 'O valor deve ser maior que zero.';
+const DUE_DATE_MESSAGE = 'Informe uma data de vencimento válida.';
 
 export class BudgetMonthQueryDto {
   @ApiProperty({ example: '2026-12', description: 'Mês da planilha (AAAA-MM)' })
@@ -34,6 +36,11 @@ export class CreateBudgetItemDto {
   @Max(BUDGET_AMOUNT_MAX, { message: AMOUNT_MAX_MESSAGE })
   amount: number;
 
+  @ApiPropertyOptional({ nullable: true, example: '2026-12-10', description: 'Vencimento (YYYY-MM-DD), opcional' })
+  @IsOptional()
+  @IsIsoDate({ message: DUE_DATE_MESSAGE })
+  dueDate?: string | null;
+
   @ApiPropertyOptional({ description: 'Conta fixa: aparece sozinha no mês seguinte (padrão: não)' })
   @IsOptional()
   @IsBoolean({ message: 'Conta fixa deve ser verdadeiro ou falso.' })
@@ -57,6 +64,11 @@ export class UpdateBudgetItemDto {
   @IsPositive({ message: POSITIVE_MESSAGE })
   @Max(BUDGET_AMOUNT_MAX, { message: AMOUNT_MAX_MESSAGE })
   amount?: number;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Vencimento (YYYY-MM-DD); null tira o vencimento' })
+  @IsOptional()
+  @IsIsoDate({ message: DUE_DATE_MESSAGE })
+  dueDate?: string | null;
 
   @ApiPropertyOptional({ description: 'Conta fixa: aparece sozinha no mês seguinte' })
   @IsOptional()

@@ -4,7 +4,7 @@ import { DataSource } from 'typeorm';
 import { AccessLevel, Screen } from '../access/access';
 import { NotificationService } from '../notification/notification.service';
 import { addDays, formatDateBR, todayInBrazil } from '../volunteer-schedule/schedule-time';
-import { MedicalRecordType } from './medical-record.entity';
+import { MEDICAL_RECORD_TYPE_LABELS, MedicalRecordType } from './medical-record.entity';
 
 export const MEDICAL_REMINDER_TYPE = 'MEDICAL_REMINDER';
 
@@ -22,17 +22,9 @@ const INTERVAL_MS = 60 * 60 * 1000;
 /** Primeira passada logo depois de subir, sem disputar o boot. */
 const FIRST_RUN_MS = 60 * 1000;
 
-const TYPE_LABELS: Record<string, string> = {
-  [MedicalRecordType.CONSULTA]: 'Consulta',
-  [MedicalRecordType.VACINA]: 'Vacina',
-  [MedicalRecordType.MEDICACAO]: 'Medicação',
-  [MedicalRecordType.EXAME]: 'Exame',
-  [MedicalRecordType.PROCEDIMENTO]: 'Procedimento',
-};
-
 interface DueRecord {
   id: string;
-  type: string;
+  type: MedicalRecordType;
   description: string;
   nextDate: string;
   petId: string;
@@ -54,7 +46,7 @@ export function stageWindow(today: string, daysBefore: number) {
 
 /**
  * Lembretes de prontuário no sino (vacinas, consultas, medicações...): 30 e 7 dias antes da próxima data, para quem
- * pode editar o Prontuário (equipe Admin ou Prontuário: Editar). Pet inativo ou Adotado não gera aviso.
+ * pode editar o Prontuário (equipe Admin ou Prontuário: Editar). Pet inativo, Adotado ou Indisponível não gera aviso.
  * Desligado em `NODE_ENV=test` e com `MEDICAL_REMINDERS_DISABLED=true`; `run` também é chamado direto nos testes.
  */
 @Injectable()
@@ -109,7 +101,7 @@ export class MedicalReminderService implements OnApplicationBootstrap, OnModuleD
       `SELECT r.id, r.type, r.description, r.next_date::text AS "nextDate", p.id AS "petId", p.name AS "petName", p.organization_id AS "organizationId"
          FROM medical_records r
          JOIN pets p ON p.id = r.pet_id
-        WHERE r.is_active = true AND p.is_active = true AND p.status IS DISTINCT FROM 'ADOTADO'
+        WHERE r.is_active = true AND p.is_active = true AND p.status IS DISTINCT FROM 'ADOTADO' AND p.status IS DISTINCT FROM 'INDISPONIVEL'
           AND r.next_date BETWEEN $1::date AND $2::date
           AND NOT EXISTS (
             SELECT 1 FROM medical_reminders m
@@ -146,7 +138,7 @@ export class MedicalReminderService implements OnApplicationBootstrap, OnModuleD
 
   private notify(record: DueRecord, recipients: string[], today: string, daysBefore: number) {
     const daysLeft = daysBetween(today, record.nextDate);
-    const label = TYPE_LABELS[record.type] ?? 'Prontuário';
+    const label = MEDICAL_RECORD_TYPE_LABELS[record.type] ?? 'Prontuário';
     const when = daysLeft === 1 ? '1 dia' : `${daysLeft} dias`;
     const date = formatDateBR(record.nextDate);
     return this.notifications.notifyMany(

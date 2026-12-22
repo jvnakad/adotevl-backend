@@ -35,7 +35,7 @@ export class PetController {
   @Get()
   @ApiBearerAuth()
   @UseGuards(OptionalJwtAuthGuard)
-  @ApiOperation({ summary: 'Listar pets', description: 'Rota pública. Sem login, filtra pelo organizationId da URL e retorna apenas os dados exibidos no site (id, name, sex, age, size, castration, about e fotos com url, focusX e focusY). Com login e acesso a Pets (Visualizar), usa a organização do usuário e retorna o pet completo. Filtros: organizationId, species, sex, size, castration (true/false), status (DISPONIVEL, EM_PROCESSO, ADOTADO, EM_TRATAMENTO), location (ABRIGO, LAR_TEMPORARIO, HOTEL; só com login, ignorado na versão pública), search (nome ou raça)' })
+  @ApiOperation({ summary: 'Listar pets', description: 'Rota pública. Sem login, filtra pelo organizationId da URL e retorna apenas os dados exibidos no site (id, name, sex, age, size, castration, about e fotos com url, focusX e focusY). Com login e acesso a Pets (Visualizar), usa a organização do usuário e retorna o pet completo. Filtros: organizationId, species, sex, size, castration (true/false), status (DISPONIVEL, EM_PROCESSO, ADOTADO, EM_TRATAMENTO, INDISPONIVEL), location (ABRIGO, LAR_TEMPORARIO, HOTEL; só com login, ignorado na versão pública), search (nome ou raça)' })
   async findAll(
     @Query() pagination: PaginationDto,
     @Request() req,

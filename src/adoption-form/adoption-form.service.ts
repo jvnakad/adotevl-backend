@@ -297,7 +297,7 @@ export class AdoptionFormService implements OnModuleInit {
       // Efeitos no pet da ficha: aprovar reserva; voltar/reprovar libera; voltar do termo reserva de novo
       const pets = manager.getRepository(Pet);
       if (form.petId && CONTRACT_STATUSES.includes(from)) {
-        await pets.update({ id: form.petId, organizationId: form.organizationId }, { status: PetStatus.EM_PROCESSO, adoptionDate: null, updatedBy: reviewedBy });
+        await pets.update({ id: form.petId, organizationId: form.organizationId, status: Not(PetStatus.INDISPONIVEL) }, { status: PetStatus.EM_PROCESSO, adoptionDate: null, updatedBy: reviewedBy });
       } else if (form.petId && PET_RESERVED_STATUSES.includes(from) && PET_RELEASE_TARGETS.includes(to) && !(await this.petHeldByOtherForm(manager.getRepository(AdoptionForm), form))) {
         // Condicional: só libera o pet reservado; EM_TRATAMENTO (ou outro status posto à mão) fica como está
         await pets.update({ id: form.petId, organizationId: form.organizationId, status: PetStatus.EM_PROCESSO }, { status: PetStatus.DISPONIVEL, updatedBy: reviewedBy });
@@ -343,6 +343,10 @@ export class AdoptionFormService implements OnModuleInit {
     }
     if (pet.status === PetStatus.ADOTADO) {
       if (requestedPetId) throw new PetAlreadyAdoptedException(pet.name);
+      return null;
+    }
+    if (pet.status === PetStatus.INDISPONIVEL) {
+      if (requestedPetId) throw new BadRequestException(`${pet.name} está indisponível para adoção.`);
       return null;
     }
     return pet;

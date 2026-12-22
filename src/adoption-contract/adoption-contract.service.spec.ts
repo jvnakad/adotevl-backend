@@ -1,3 +1,4 @@
+import { Not } from 'typeorm';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { AdoptionContractService } from './adoption-contract.service';
 import { AdoptionFormStatus } from '../adoption-form/adoption-form.entity';
@@ -463,6 +464,14 @@ describe('AdoptionContractService', () => {
       expect(tx.contract.update).not.toHaveBeenCalled();
     });
 
+    it('pet INDISPONIVEL bloqueia a geração', async () => {
+      contractRepo.findOne.mockResolvedValue(storedContract({ petId: 'pet-1' }));
+      petRepo.findOne.mockResolvedValue({ id: 'pet-1', name: 'Rex', status: PetStatus.INDISPONIVEL, fotos: [] });
+
+      await expect(service.generate('form-1', 'org-1')).rejects.toThrow('Rex está indisponível para adoção.');
+      expect(autentique.createDocument).not.toHaveBeenCalled();
+    });
+
     it('pet já ADOTADO bloqueia a geração com PET_ALREADY_ADOPTED', async () => {
       contractRepo.findOne.mockResolvedValue(storedContract({ petId: 'pet-1' }));
       petRepo.findOne.mockResolvedValue({ id: 'pet-1', name: 'Rex', status: PetStatus.ADOTADO, fotos: [] });
@@ -729,7 +738,7 @@ describe('AdoptionContractService', () => {
         signedPdfStoragePath: 'contracts/form-1/assinado-v2.pdf',
       });
       expect(tx.form.update).toHaveBeenCalledWith('form-1', { status: AdoptionFormStatus.CONCLUIDA });
-      expect(tx.pet.update).toHaveBeenCalledWith({ id: 'pet-1', organizationId: 'org-1' }, { status: PetStatus.ADOTADO, adoptionDate: expect.any(Date) });
+      expect(tx.pet.update).toHaveBeenCalledWith({ id: 'pet-1', organizationId: 'org-1', status: Not(PetStatus.INDISPONIVEL) }, { status: PetStatus.ADOTADO, adoptionDate: expect.any(Date) });
       expect(recordedEvents()).toEqual([
         expect.objectContaining({ type: AdoptionHistoryType.CONTRATO_ASSINADO, userId: null, userName: 'Autentique' }),
         expect.objectContaining({ type: AdoptionHistoryType.ADOCAO_CONCLUIDA, fromStatus: 'AGUARDANDO_ASSINATURA', toStatus: 'CONCLUIDA', userName: 'Autentique' }),

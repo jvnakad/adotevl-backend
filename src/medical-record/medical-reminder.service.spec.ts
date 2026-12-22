@@ -48,6 +48,7 @@ describe('MedicalReminderService', () => {
     ]);
     // Pet adotado ou inativo e registro removido ficam de fora
     expect(searches[0][0]).toMatch(/p\.status IS DISTINCT FROM 'ADOTADO'/);
+    expect(searches[0][0]).toMatch(/p\.status IS DISTINCT FROM 'INDISPONIVEL'/);
     expect(searches[0][0]).toMatch(/r\.is_active = true AND p\.is_active = true/);
     expect(notifications.notifyMany).not.toHaveBeenCalled();
   });

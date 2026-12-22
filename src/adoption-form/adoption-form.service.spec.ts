@@ -568,6 +568,18 @@ describe('AdoptionFormService', () => {
         expect(txFormRepo.update).not.toHaveBeenCalled();
       });
 
+      it('pet INDISPONIVEL: aprovar segue sem vincular o desejado; escolhido no PATCH é 400', async () => {
+        withDesired(AdoptionFormStatus.PENDENTE);
+        petRepo.findOne.mockResolvedValue({ id: 'pet-9', name: 'Mel', status: PetStatus.INDISPONIVEL });
+
+        await expect(service.updateStatus('form-1', { status: AdoptionFormStatus.APROVADO, petId: 'pet-9' }, 'org-1')).rejects.toThrow('Mel está indisponível para adoção.');
+        expect(txFormRepo.update).not.toHaveBeenCalled();
+
+        await service.updateStatus('form-1', { status: AdoptionFormStatus.APROVADO }, 'org-1', 'user-1');
+        expect(txFormRepo.update.mock.calls[0][1]).not.toHaveProperty('petId');
+        expect(txPetRepo.update).not.toHaveBeenCalled();
+      });
+
       it('petId de pet ADOTADO: 400 PET_ALREADY_ADOPTED', async () => {
         withDesired(AdoptionFormStatus.PENDENTE);
         petRepo.findOne.mockResolvedValue({ id: 'pet-2', name: 'Bob', status: PetStatus.ADOTADO });

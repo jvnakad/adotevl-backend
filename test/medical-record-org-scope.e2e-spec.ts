@@ -10,6 +10,7 @@ import { Profile } from '../src/profile/profile.entity';
 import { Organization } from '../src/organization/organization.entity';
 import { User } from '../src/user/user.entity';
 import { Pet } from '../src/pet/pet.entity';
+import { addDays, todayInBrazil } from '../src/volunteer-schedule/schedule-time';
 
 const CNPJ_A = '88888888888811';
 const CNPJ_B = '88888888888812';
@@ -114,5 +115,53 @@ describe('Prontuário só da própria organização (e2e)', () => {
     // Id que não é UUID: 400 em vez de erro do banco
     expect((await api().get('/medical-records/abc').set(as('a'))).status).toBe(400);
     expect((await api().get('/medical-records/pet/abc').set(as('a'))).status).toBe(400);
+  }, 30000);
+
+  it('falecimento: pet vira INDISPONIVEL, laudo privado com link assinado', async () => {
+    const as = (key: 'a' | 'b') => ({ Authorization: `Bearer ${tokens[key]}` });
+    const today = todayInBrazil();
+    const pdf = Buffer.from('%PDF-1.4 laudo');
+
+    const statuses = (await api().get('/pets/options')).body.statuses;
+    expect(statuses).toContainEqual({ value: 'INDISPONIVEL', label: 'Indisponível', tone: 'light' });
+    const options = await api().get('/medical-records/options').set(as('a'));
+    expect(options.status).toBe(200);
+    expect(options.body.types).toContainEqual({ value: 'FALECIMENTO', label: 'Falecimento' });
+
+    const petId = (await api().post('/pets').set(as('a')).send({ name: 'Nina', species: 'Gato', animal: 'Persa', sex: 'Femea', birthDate: '2020-07' })).body.id;
+    const death = { petId, type: 'FALECIMENTO', description: 'Insuficiência renal' };
+    expect((await api().post('/medical-records').set(as('a')).send({ ...death, date: addDays(today, 1) })).status).toBe(400);
+    const created = await api().post('/medical-records').set(as('a')).send({ ...death, date: today });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ date: today, attachmentUrl: null, attachmentName: null });
+    expect((await api().get(`/pets/${petId}`).set(as('a'))).body.status).toBe('INDISPONIVEL');
+    expect((await api().post('/medical-records').set(as('a')).send({ ...death, date: today })).status).toBe(400);
+
+    // Fora da lista do site
+    const site = await api().get(`/pets?organizationId=${orgs.a}&status=DISPONIVEL&limit=100`);
+    expect(site.body.data.map((pet) => pet.id)).not.toContain(petId);
+
+    // Laudo
+    const url = `/medical-records/${created.body.id}/attachment`;
+    expect((await api().post(url).set(as('b')).attach('file', pdf, 'laudo.pdf')).status).toBe(404);
+    expect((await api().post(url).set(as('a')).attach('file', Buffer.from('<html>'), 'laudo.pdf')).status).toBe(400);
+    expect((await api().post(url).set(as('a')).attach('file', Buffer.alloc(10 * 1024 * 1024 + 1), 'laudo.pdf')).status).toBe(413);
+    const sent = await api().post(url).set(as('a')).attach('file', pdf, 'laudo.pdf');
+    expect(sent.status).toBe(201);
+    expect(sent.body.attachmentName).toBe('laudo.pdf');
+    expect(sent.body.attachmentUrl).toMatch(/^https:\/\/storage\.test\/signed\/medical-records\//);
+    expect(sent.body).not.toHaveProperty('attachmentPath');
+
+    // Reenviar o formulário com o link temporário não troca o arquivo
+    const edited = await api().patch(`/medical-records/${created.body.id}`).set(as('a')).send({ description: 'IRC', attachmentUrl: 'https://outro.com/x.pdf' });
+    expect(edited.status).toBe(200);
+    expect(edited.body).toMatchObject({ description: 'IRC', attachmentName: 'laudo.pdf', attachmentUrl: sent.body.attachmentUrl });
+    const list = await api().get(`/medical-records/pet/${petId}`).set(as('a'));
+    expect(list.body.data[0]).toMatchObject({ type: 'FALECIMENTO', attachmentName: 'laudo.pdf' });
+
+    const removed = await api().delete(url).set(as('a'));
+    expect(removed.status).toBe(200);
+    expect(removed.body).toMatchObject({ attachmentUrl: null, attachmentName: null });
+    expect((await api().delete(url).set(as('a'))).status).toBe(404);
   }, 30000);
 });

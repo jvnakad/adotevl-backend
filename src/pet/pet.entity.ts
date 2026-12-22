@@ -28,6 +28,8 @@ export enum PetStatus {
   ADOTADO = 'ADOTADO',
   /** Em tratamento veterinário: fora do site e do formulário de adoção até voltar a DISPONIVEL. */
   EM_TRATAMENTO = 'EM_TRATAMENTO',
+  /** Fora da adoção de vez (animal que faleceu): fora do site, do formulário, das fichas e dos lembretes. */
+  INDISPONIVEL = 'INDISPONIVEL',
 }
 
 /** Onde o pet está agora. Vale para qualquer status; o painel só esconde o selo do pet Adotado. */

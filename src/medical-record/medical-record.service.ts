@@ -1,8 +1,8 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Not, Repository } from 'typeorm';
 import { randomUUID } from 'crypto';
-import { MedicalRecord, MedicalRecordType } from './medical-record.entity';
+import { MEDICAL_RECORD_TYPE_LABELS, MedicalRecord, MedicalRecordType } from './medical-record.entity';
 import { Pet, PetStatus } from '../pet/pet.entity';
 import { CreateMedicalRecordDto } from './dto/create-medical-record.dto';
 import { UpdateMedicalRecordDto } from './dto/update-medical-record.dto';
@@ -21,6 +21,8 @@ const ALLOWED_ATTACHMENT_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 
 /**
  * Registro médico não tem organização própria: pertence à organização do pet. Toda leitura e escrita
  * passa pelo pet da organização do usuário; de outra organização responde como inexistente (404).
+ * FALECIMENTO (e o laudo) só existe para a equipe Admin: `isAdmin` é false por padrão, e aí o registro some das
+ * leituras (404) e não pode ser lançado (403).
  */
 @Injectable()
 export class MedicalRecordService {
@@ -40,7 +42,8 @@ export class MedicalRecordService {
     return this.screenRealtime?.publish({ screens: [Screen.MEDICAL_RECORDS, Screen.PETS], organizationId, resource: 'medical-record', kind, id, actorId });
   }
 
-  async create(dto: CreateMedicalRecordDto, createdBy: string, organizationId: string) {
+  async create(dto: CreateMedicalRecordDto, createdBy: string, organizationId: string, isAdmin = false) {
+    this.assertCanUseType(dto.type, isAdmin);
     const pet = await this.requirePet(dto.petId, organizationId);
     const isDeath = dto.type === MedicalRecordType.FALECIMENTO;
     if (isDeath) await this.assertValidDeath(dto.petId, dto.date);
@@ -56,19 +59,20 @@ export class MedicalRecordService {
     return this.present(saved);
   }
 
-  async findByPet(petId: string, pagination: PaginationDto, organizationId: string) {
+  async findByPet(petId: string, pagination: PaginationDto, organizationId: string, isAdmin = false) {
     await this.requirePet(petId, organizationId);
-    const result = await paginate(this.medicalRecordRepository, pagination, { petId, isActive: true });
+    const result = await paginate(this.medicalRecordRepository, pagination, { petId, isActive: true, ...(!isAdmin && { type: Not(MedicalRecordType.FALECIMENTO) }) });
     return { ...result, data: await this.presentAll(result.data) };
   }
 
-  async findOne(id: string, organizationId: string) {
-    return this.present(await this.requireRecord(id, organizationId));
+  async findOne(id: string, organizationId: string, isAdmin = false) {
+    return this.present(await this.requireRecord(id, organizationId, isAdmin));
   }
 
   /** Corrigir o tipo de um FALECIMENTO lançado por engano não mexe no pet: o status anterior volta pela tela de Pets. */
-  async update(id: string, dto: UpdateMedicalRecordDto, updatedBy: string, organizationId: string) {
-    const current = await this.requireRecord(id, organizationId);
+  async update(id: string, dto: UpdateMedicalRecordDto, updatedBy: string, organizationId: string, isAdmin = false) {
+    const current = await this.requireRecord(id, organizationId, isAdmin);
+    this.assertCanUseType(dto.type, isAdmin);
     const data: Partial<MedicalRecord> = { ...dto, updatedBy };
     // Com arquivo enviado, attachmentUrl da resposta é o link temporário: o front que reenvia o formulário não pode gravá-lo
     if (current.attachmentPath) delete data.attachmentUrl;
@@ -85,11 +89,11 @@ export class MedicalRecordService {
       await this.medicalRecordRepository.update(id, data);
     }
     await this.changed(organizationId, 'updated', id, updatedBy);
-    return this.findOne(id, organizationId);
+    return this.findOne(id, organizationId, isAdmin);
   }
 
   /** Um arquivo por registro: o novo substitui o anterior, que só sai do bucket depois de gravar. */
-  async setAttachment(id: string, file: Express.Multer.File, updatedBy: string, organizationId: string) {
+  async setAttachment(id: string, file: Express.Multer.File, updatedBy: string, organizationId: string, isAdmin = false) {
     if (!file) throw new BadRequestException('Envie o arquivo no campo "file".');
     const fileName = cleanFileName(file.originalname);
     // O tipo vem do conteúdo, não do Content-Type nem do nome
@@ -97,7 +101,7 @@ export class MedicalRecordService {
     if (verdict.ok === false || !ALLOWED_ATTACHMENT_TYPES.includes(verdict.mime)) {
       throw new BadRequestException('Formato inválido. Envie um PDF ou uma imagem JPEG, PNG ou WEBP.');
     }
-    const record = await this.requireRecord(id, organizationId);
+    const record = await this.requireRecord(id, organizationId, isAdmin);
 
     const path = `medical-records/${record.petId}/${randomUUID()}.${verdict.ext}`;
     await this.storageService.uploadPrivate(path, file.buffer, verdict.mime);
@@ -109,21 +113,33 @@ export class MedicalRecordService {
     }
     if (record.attachmentPath) await this.removeFile(record.attachmentPath);
     await this.changed(organizationId, 'updated', id, updatedBy);
-    return this.findOne(id, organizationId);
+    return this.findOne(id, organizationId, isAdmin);
   }
 
-  async removeAttachment(id: string, updatedBy: string, organizationId: string) {
-    const record = await this.requireRecord(id, organizationId);
+  async removeAttachment(id: string, updatedBy: string, organizationId: string, isAdmin = false) {
+    const record = await this.requireRecord(id, organizationId, isAdmin);
     if (!record.attachmentPath) throw new NotFoundException('Este registro não tem arquivo enviado.');
     await this.medicalRecordRepository.update(id, { attachmentPath: null, attachmentName: null, updatedBy });
     await this.removeFile(record.attachmentPath);
     await this.changed(organizationId, 'updated', id, updatedBy);
-    return this.findOne(id, organizationId);
+    return this.findOne(id, organizationId, isAdmin);
   }
 
-  private async requireRecord(id: string, organizationId: string) {
+  /** Tipos que a pessoa pode ver e lançar, na ordem do select. */
+  typeOptions(isAdmin = false) {
+    return Object.entries(MEDICAL_RECORD_TYPE_LABELS)
+      .filter(([value]) => isAdmin || value !== MedicalRecordType.FALECIMENTO)
+      .map(([value, label]) => ({ value, label }));
+  }
+
+  private assertCanUseType(type: MedicalRecordType | undefined, isAdmin: boolean) {
+    if (type === MedicalRecordType.FALECIMENTO && !isAdmin) throw new ForbiddenException('Só a equipe Admin pode registrar falecimento.');
+  }
+
+  private async requireRecord(id: string, organizationId: string, isAdmin: boolean) {
     const record = await this.medicalRecordRepository.findOne({ where: { id, pet: { organizationId } } });
-    if (!record) throw new NotFoundException('Registro médico não encontrado.');
+    // Falecimento para quem não é Admin responde como inexistente, sem revelar que o registro existe
+    if (!record || (record.type === MedicalRecordType.FALECIMENTO && !isAdmin)) throw new NotFoundException('Registro médico não encontrado.');
     return record;
   }
 

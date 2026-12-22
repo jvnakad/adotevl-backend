@@ -10,6 +10,7 @@ import { Profile } from '../src/profile/profile.entity';
 import { Organization } from '../src/organization/organization.entity';
 import { User } from '../src/user/user.entity';
 import { Pet } from '../src/pet/pet.entity';
+import { AccessLevel, Screen } from '../src/access/access';
 import { addDays, todayInBrazil } from '../src/volunteer-schedule/schedule-time';
 
 const CNPJ_A = '88888888888811';
@@ -22,7 +23,7 @@ describe('Prontuário só da própria organização (e2e)', () => {
   let userRepo: Repository<User>;
   let petRepo: Repository<Pet>;
   const orgs: Record<'a' | 'b', string> = {} as any;
-  const tokens: Record<'a' | 'b', string> = {} as any;
+  const tokens: Record<'a' | 'b' | 'vet', string> = {} as any;
 
   const api = () => request(app.getHttpServer());
 
@@ -78,6 +79,22 @@ describe('Prontuário só da própria organização (e2e)', () => {
       const login = await api().post('/auth/login').send({ email: admin.email, password: 'senha123' });
       tokens[key] = login.body.access_token;
     }
+
+    // Organização A, fora da equipe Admin, mas com Prontuário: Editar
+    const vet = await userRepo.save({
+      fullName: 'Vet Prontuário',
+      cpf: '88888888813',
+      email: 'vet.prontuario@teste.com',
+      phone: '11900008813',
+      password,
+      profileId: profile.id,
+      organizationId: orgs.a,
+      isConfirmed: true,
+      isApproved: true,
+      isActive: true,
+    });
+    await joinTeam(app, vet, { [Screen.PETS]: AccessLevel.VIEW, [Screen.MEDICAL_RECORDS]: AccessLevel.EDIT });
+    tokens.vet = (await api().post('/auth/login').send({ email: vet.email, password: 'senha123' })).body.access_token;
   }, 30000);
 
   afterAll(async () => {
@@ -117,8 +134,8 @@ describe('Prontuário só da própria organização (e2e)', () => {
     expect((await api().get('/medical-records/pet/abc').set(as('a'))).status).toBe(400);
   }, 30000);
 
-  it('falecimento: pet vira INDISPONIVEL, laudo privado com link assinado', async () => {
-    const as = (key: 'a' | 'b') => ({ Authorization: `Bearer ${tokens[key]}` });
+  it('falecimento: pet vira INDISPONIVEL, laudo privado com link assinado, só para a equipe Admin', async () => {
+    const as = (key: 'a' | 'b' | 'vet') => ({ Authorization: `Bearer ${tokens[key]}` });
     const today = todayInBrazil();
     const pdf = Buffer.from('%PDF-1.4 laudo');
 
@@ -158,6 +175,20 @@ describe('Prontuário só da própria organização (e2e)', () => {
     expect(edited.body).toMatchObject({ description: 'IRC', attachmentName: 'laudo.pdf', attachmentUrl: sent.body.attachmentUrl });
     const list = await api().get(`/medical-records/pet/${petId}`).set(as('a'));
     expect(list.body.data[0]).toMatchObject({ type: 'FALECIMENTO', attachmentName: 'laudo.pdf' });
+
+    // Prontuário: Editar fora da equipe Admin não vê, não mexe e não lança falecimento
+    expect((await api().get('/medical-records/options').set(as('vet'))).body.types.map((type) => type.value)).toEqual(['CONSULTA', 'VACINA', 'MEDICACAO', 'EXAME', 'PROCEDIMENTO']);
+    const exam = await api().post('/medical-records').set(as('vet')).send({ petId, date: today, type: 'EXAME', description: 'Hemograma' });
+    expect(exam.status).toBe(201);
+    const vetList = await api().get(`/medical-records/pet/${petId}`).set(as('vet'));
+    expect(vetList.body.data.map((record) => record.type)).toEqual(['EXAME']);
+    expect(vetList.body.total).toBe(1);
+    expect((await api().get(`/medical-records/${created.body.id}`).set(as('vet'))).status).toBe(404);
+    expect((await api().patch(`/medical-records/${created.body.id}`).set(as('vet')).send({ type: 'EXAME' })).status).toBe(404);
+    expect((await api().post(url).set(as('vet')).attach('file', pdf, 'laudo.pdf')).status).toBe(404);
+    expect((await api().delete(url).set(as('vet'))).status).toBe(404);
+    expect((await api().post('/medical-records').set(as('vet')).send({ ...death, date: today })).status).toBe(403);
+    expect((await api().patch(`/medical-records/${exam.body.id}`).set(as('vet')).send({ type: 'FALECIMENTO' })).status).toBe(403);
 
     const removed = await api().delete(url).set(as('a'));
     expect(removed.status).toBe(200);

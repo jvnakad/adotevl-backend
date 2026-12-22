@@ -1,6 +1,6 @@
 import { BadGatewayException, BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, Repository } from 'typeorm';
+import { EntityManager, Not, Repository } from 'typeorm';
 import { PetAlreadyAdoptedException, PetInOtherContractException } from '../adoption-form/pet-already-adopted.exception';
 import { AdoptionContract, ContractData, ContractSignatureStatus } from './adoption-contract.entity';
 import { AdoptionForm, AdoptionFormStatus } from '../adoption-form/adoption-form.entity';
@@ -149,6 +149,7 @@ export class AdoptionContractService {
 
     const pet = await this.petRepository.findOne({ where: { id: form.petId }, relations: { fotos: true } });
     if (pet?.status === PetStatus.ADOTADO) throw new PetAlreadyAdoptedException(pet.name);
+    if (pet?.status === PetStatus.INDISPONIVEL) throw new BadRequestException(`${pet.name} está indisponível para adoção.`);
     // Falha rápida, antes do PDF e do Autentique; a checagem definitiva é refeita na transação, com o pet travado
     await this.assertNoLiveContractElsewhere(this.contractRepository, form, pet?.name);
     const firstPhoto = [...(pet?.fotos ?? [])].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
@@ -354,7 +355,7 @@ export class AdoptionContractService {
           await manager.getRepository(AdoptionForm).update(form.id, { status: AdoptionFormStatus.CONCLUIDA });
           const adoptedPetId = form.petId ?? contract.petId;
           if (adoptedPetId) {
-            await manager.getRepository(Pet).update({ id: adoptedPetId, organizationId: form.organizationId }, { status: PetStatus.ADOTADO, adoptionDate: new Date() });
+            await manager.getRepository(Pet).update({ id: adoptedPetId, organizationId: form.organizationId, status: Not(PetStatus.INDISPONIVEL) }, { status: PetStatus.ADOTADO, adoptionDate: new Date() });
           }
         },
         AUTENTIQUE_USER_NAME,

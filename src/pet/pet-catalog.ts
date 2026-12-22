@@ -27,6 +27,7 @@ const PET_STATUS_META: Record<PetStatus, { label: string; tone: 'success' | 'war
   [PetStatus.EM_PROCESSO]: { label: 'Em processo', tone: 'warning' },
   [PetStatus.ADOTADO]: { label: 'Adotado', tone: 'info' },
   [PetStatus.EM_TRATAMENTO]: { label: 'Em tratamento', tone: 'error' },
+  [PetStatus.INDISPONIVEL]: { label: 'Indisponível', tone: 'light' },
 };
 
 export const PET_STATUS_OPTIONS = Object.values(PetStatus).map((value) => ({ value, ...PET_STATUS_META[value] }));
